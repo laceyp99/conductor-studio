@@ -447,11 +447,7 @@ def test_request_sends_context_window_and_thinking_temperature(tmp_path):
     assert (fixed_request.effort, fixed_request.temperature) == ("high", 1.0)
 
 
-# A re-render must also work when the user already deleted the previous MP3.
-@pytest.mark.parametrize("delete_first", [False, True])
-def test_audio_render_commits_through_core_with_a_new_name_each_time(
-    tmp_path, monkeypatch, delete_first
-):
+def _renderable_session(tmp_path, monkeypatch):
     _fake_provider(monkeypatch)
     adapter = CoreAdapter(tmp_path, default_soundfont_path="x.sf2")
     outcome = adapter.generate_batch(_manifest())
@@ -476,7 +472,15 @@ def test_audio_render_commits_through_core_with_a_new_name_each_time(
         slot_data.update(state="succeeded", midi="ready")
         slot_data["artifacts"]["midi"] = item.midi_path
     data["status"] = "completed"
-    manifest = SessionManifest.model_validate(data)
+    return adapter, outcome, SessionManifest.model_validate(data)
+
+
+# A re-render must also work when the user already deleted the previous MP3.
+@pytest.mark.parametrize("delete_first", [False, True])
+def test_audio_render_commits_through_core_with_a_new_name_each_time(
+    tmp_path, monkeypatch, delete_first
+):
+    adapter, outcome, manifest = _renderable_session(tmp_path, monkeypatch)
     slot = manifest.slot("04")
 
     first = adapter.render_audio(manifest, "04")
@@ -496,6 +500,26 @@ def test_audio_render_commits_through_core_with_a_new_name_each_time(
     record = adapter._engine.store.get_generation(outcome.generation_ids[3])
     assert Path(record.audio_path).name == Path(second).name
     assert record.soundfont == "x.sf2"
+
+
+def test_failed_check_after_audio_commit_drops_the_removed_reference(
+    tmp_path, monkeypatch
+):
+    adapter, _, manifest = _renderable_session(tmp_path, monkeypatch)
+    slot = manifest.slot("04")
+    first = adapter.render_audio(manifest, "04")
+    assert first is not None, adapter.last_diagnostic
+
+    def reject(path, kind):
+        raise ValueError("unexpected audio path")
+
+    monkeypatch.setattr(adapter, "_core_reference", reject)
+
+    assert adapter.render_audio(manifest, "04") is None
+    assert not (tmp_path / first).exists()
+    assert slot.artifacts.audio is None
+    assert slot.audio.state is AudioState.FAILED
+    assert slot.audio.retryable is True
 
 
 def test_audio_readiness_prevents_render(tmp_path):

@@ -396,6 +396,7 @@ class CoreAdapter:
         if not ready:
             return self._unavailable(slot, message)
         slot.audio.state = AudioState.RENDERING
+        committed = False
         try:
             generation_id = manifest.batch.generation_ids[int(slot_id) - 1]
             soundfont = self.default_soundfont_path
@@ -413,6 +414,7 @@ class CoreAdapter:
                 if Path(rendered).resolve() != Path(stage.path).resolve():
                     raise ValueError("audio renderer returned an unsafe path")
                 metadata = stage.commit(soundfont=soundfont)
+                committed = True
             relative = self._core_reference(metadata.audio_path, "audio")
             slot.artifacts.audio = relative
             slot.audio.state, slot.audio.failure, slot.audio.retryable = (
@@ -422,6 +424,9 @@ class CoreAdapter:
             )
             return relative
         except Exception as error:
+            if committed:
+                # Core already removed the previous MP3, so keep no reference to it.
+                slot.artifacts.audio = None
             self.last_diagnostic = diagnostic(error)
             _LOGGER.warning(
                 "Audio rendering failed for slot %s: %s", slot_id, self.last_diagnostic
