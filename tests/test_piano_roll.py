@@ -204,4 +204,4 @@ def test_placeholder_roll_shows_the_grid_without_notes():
 
     assert not figure.data
     assert labels[:4] == ["Bar 1", "Bar 2", "Bar 3", "Bar 4"]
-    assert "No loop yet" in labels
+    assert "No loop available" in labels

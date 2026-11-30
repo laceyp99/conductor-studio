@@ -231,7 +231,7 @@ def empty_piano_roll() -> go.Figure:
     Plotly bundle while the user writes a prompt, instead of when the first
     variant arrives. Empty slots keep this grid so the card height stays put.
     """
-    return build_loop_figure({"bars": []}, empty_message="No loop yet")
+    return build_loop_figure({"bars": []}, empty_message="No loop available")
 
 
 def build_loop_figure(
