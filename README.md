@@ -136,7 +136,8 @@ pitch, MIDI number, velocity, bar/beat position, and duration. Pitch-axis labels
 mark C notes only. The interactive view uses saved loop JSON; older sessions
 without readable loop data display their saved PNG instead. Use Plotly's camera
 button to download an image of the current view. Use Plotly zoom to inspect notes; the image component's
-previous fullscreen button is no longer offered.
+previous fullscreen button is no longer offered. Before a variant has a loop, its
+piano roll shows an empty four-bar grid.
 
 After successful MIDI publication, Studio derives loop JSON and piano-roll
 images and may render up to four MP3 previews. Those jobs are optional: a roll

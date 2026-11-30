@@ -8,6 +8,7 @@ from conductor_studio.piano_roll import (
     _notes,
     _pitch_bounds,
     build_loop_figure,
+    empty_piano_roll,
     render_loop,
 )
 
@@ -195,3 +196,24 @@ def test_interactive_empty_roll_keeps_axes_and_explains_missing_notes():
         len([item for item in figure.layout.annotations if item.text.startswith("Bar")])
         == 4
     )
+
+
+def test_placeholder_roll_matches_a_loaded_roll_size_without_notes():
+    figure = empty_piano_roll()
+    loaded = build_loop_figure(
+        _loop_payload(
+            notes=[
+                {
+                    "pitch": "C",
+                    "octave": 4,
+                    "velocity": 90,
+                    "time": {"start_beat": 1, "duration": 4},
+                }
+            ]
+        )
+    )
+
+    assert loaded.data
+    assert not figure.data
+    assert any(item.text == "No loop yet" for item in figure.layout.annotations)
+    assert figure.layout.height == loaded.layout.height

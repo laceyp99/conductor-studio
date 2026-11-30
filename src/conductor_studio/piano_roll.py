@@ -224,7 +224,19 @@ def _pitch_bounds(notes: Sequence[_RenderedNote]) -> tuple[int, int]:
     return lower, upper
 
 
-def build_loop_figure(loop: Any) -> go.Figure:
+def empty_piano_roll() -> go.Figure:
+    """Return the blank four-bar grid shown before a slot has a loop.
+
+    Giving ``gr.Plot`` a figure at page load makes Gradio fetch and parse its
+    Plotly bundle while the user writes a prompt, instead of when the first
+    variant arrives. Empty slots keep this grid so the card height stays put.
+    """
+    return build_loop_figure({"bars": []}, empty_message="No loop yet")
+
+
+def build_loop_figure(
+    loop: Any, *, empty_message: str = "No notes in this loop"
+) -> go.Figure:
     """Build an interactive four-bar roll using the PNG renderer's note normalization."""
     notes = _notes(loop)
     background, black_key, grid, bar_grid, text = (
@@ -317,7 +329,7 @@ def build_loop_figure(loop: Any) -> go.Figure:
     else:
         annotations.append(
             {
-                "text": "No notes in this loop",
+                "text": empty_message,
                 "xref": "paper",
                 "yref": "paper",
                 "x": 0.5,
@@ -487,4 +499,4 @@ def render_loop(
     return output
 
 
-__all__ = ["build_loop_figure", "render_loop"]
+__all__ = ["build_loop_figure", "empty_piano_roll", "render_loop"]

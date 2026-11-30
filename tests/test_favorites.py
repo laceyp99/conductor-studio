@@ -23,6 +23,7 @@ from conductor_studio.models import (
     SessionSettings,
     SlotState,
 )
+from conductor_studio.piano_roll import empty_piano_roll
 from conductor_studio.services import ActiveSessionError, StudioService
 from conductor_studio.storage import SessionStore, StorageError
 
@@ -638,7 +639,7 @@ def test_deleting_the_displayed_session_clears_results_and_artifacts(favorites):
     results = delete(newer.session_id, newer.session_id, None, ())[15:]
 
     assert results[33] is None  # active_session no longer names the deleted session
-    assert results[3] is None  # piano roll
+    assert results[3] == empty_piano_roll()  # piano roll shows the blank grid
     assert results[4] is None  # audio player unloads, stopping playback
     assert results[5]["value"] is None
     assert results[5]["visible"] is False
@@ -671,7 +672,7 @@ def test_stale_delete_reconciles_only_the_deleted_display(favorites, display_del
     results = values[15:]
     if display_deleted:
         assert results[33] is None
-        assert results[3] is None
+        assert results[3] == empty_piano_roll()
         assert results[4] is None
         assert results[5]["value"] is None
         assert results[5]["visible"] is False
@@ -788,6 +789,8 @@ def test_piano_roll_components_are_interactive_plots(favorites):
     assert len(rolls) == 5
     assert all(component["type"] == "plot" for component in rolls)
     assert all(component["props"]["show_label"] is False for component in rolls)
+    # A figure at page load makes Gradio load Plotly before the first variant.
+    assert all(component["props"]["value"] is not None for component in rolls)
 
 
 def test_missing_png_does_not_warn_when_interactive_roll_is_available(favorites):
