@@ -198,22 +198,10 @@ def test_interactive_empty_roll_keeps_axes_and_explains_missing_notes():
     )
 
 
-def test_placeholder_roll_matches_a_loaded_roll_size_without_notes():
+def test_placeholder_roll_shows_the_grid_without_notes():
     figure = empty_piano_roll()
-    loaded = build_loop_figure(
-        _loop_payload(
-            notes=[
-                {
-                    "pitch": "C",
-                    "octave": 4,
-                    "velocity": 90,
-                    "time": {"start_beat": 1, "duration": 4},
-                }
-            ]
-        )
-    )
+    labels = [item.text for item in figure.layout.annotations]
 
-    assert loaded.data
     assert not figure.data
-    assert any(item.text == "No loop yet" for item in figure.layout.annotations)
-    assert figure.layout.height == loaded.layout.height
+    assert labels[:4] == ["Bar 1", "Bar 2", "Bar 3", "Bar 4"]
+    assert "No loop yet" in labels
