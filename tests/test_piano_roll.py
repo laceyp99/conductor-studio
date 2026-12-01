@@ -8,6 +8,7 @@ from conductor_studio.piano_roll import (
     _notes,
     _pitch_bounds,
     build_loop_figure,
+    empty_piano_roll,
     render_loop,
 )
 
@@ -195,3 +196,12 @@ def test_interactive_empty_roll_keeps_axes_and_explains_missing_notes():
         len([item for item in figure.layout.annotations if item.text.startswith("Bar")])
         == 4
     )
+
+
+def test_placeholder_roll_shows_the_grid_without_notes():
+    figure = empty_piano_roll()
+    labels = [item.text for item in figure.layout.annotations]
+
+    assert not figure.data
+    assert labels[:4] == ["Bar 1", "Bar 2", "Bar 3", "Bar 4"]
+    assert "No loop available" in labels

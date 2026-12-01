@@ -760,6 +760,15 @@ def _update(value: Any = _UNSET, **kwargs: Any) -> Any:
     return gr.update(**kwargs)
 
 
+def _piano_roll_value(figure: Any) -> Any:
+    """Show the blank grid in place of a missing roll so plots never collapse."""
+    if figure is not None:
+        return figure
+    from .piano_roll import empty_piano_roll
+
+    return empty_piano_roll()
+
+
 def _view_values(view: AppView) -> list[Any]:
     values: list[Any] = []
     for card in view.cards:
@@ -771,7 +780,7 @@ def _view_values(view: AppView) -> list[Any]:
                     visible=card.status != "Ready" and card.progress != card.status,
                 ),
                 _update(card.warning, visible=bool(card.warning)),
-                card.piano_roll,
+                _piano_roll_value(card.piano_roll),
                 card.audio_path,
                 _update(card.midi_path, visible=bool(card.midi_path)),
                 _update(
@@ -823,7 +832,7 @@ def _favorites_values(view: FavoritesView) -> tuple[Any, ...]:
         tuple(value for _, value in view.choices),
         view.title,
         _update(card.warning if card else "", visible=bool(card and card.warning)),
-        card.piano_roll if card else None,
+        _piano_roll_value(card.piano_roll if card else None),
         card.audio_path if card else None,
         _update(
             card.midi_path if card else None, visible=bool(card and card.midi_path)
@@ -861,7 +870,10 @@ def _build_card(gr: Any, slot_id: str) -> dict[str, Any]:
         status = gr.Markdown(f"### Variant {int(slot_id)} · Waiting")
         progress = gr.Markdown("Queued")
         warning = gr.Markdown(visible=False)
+        # A blank grid makes Gradio load Plotly while the page is idle, so
+        # the first variant's roll draws without that delay.
         image = gr.Plot(
+            value=_piano_roll_value(None),
             label=f"Piano roll for Variant {int(slot_id)}",
             show_label=False,
             elem_classes=["piano-roll"],
@@ -1091,6 +1103,7 @@ def create_app(
                         favorite_title = gr.Markdown("No favorite loops yet.")
                         favorite_warning = gr.Markdown(visible=False)
                         favorite_image = gr.Plot(
+                            value=_piano_roll_value(None),
                             label="Favorite piano roll",
                             show_label=False,
                             elem_classes=["piano-roll"],
