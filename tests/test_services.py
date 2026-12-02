@@ -1,3 +1,4 @@
+import os
 import threading
 from pathlib import Path
 
@@ -18,7 +19,11 @@ from conductor_studio.models import (
     SessionSettings,
     SlotState,
 )
-from conductor_studio.services import ActiveSessionError, StudioService
+from conductor_studio.services import (
+    DERIVED_WARNING,
+    ActiveSessionError,
+    StudioService,
+)
 from conductor_studio.storage import ContainmentError, SessionStore
 
 
@@ -508,3 +513,38 @@ def test_unexpected_worker_error_is_logged_and_releases_the_session(tmp_path, ca
     assert "worker broke" in caplog.text
     assert "private" not in caplog.text
     assert service._active_session_id is None
+
+
+def test_derived_files_are_not_written_through_a_linked_variants_folder(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    def factory(root, credentials):
+        link = Path(root) / "variants"
+        if os.name == "nt":
+            import _winapi
+
+            # Junctions need no elevation and are not reported by is_symlink().
+            _winapi.CreateJunction(str(outside), str(link))
+        else:
+            link.symlink_to(outside, target_is_directory=True)
+        return FakeAdapter(root, credentials)
+
+    def renderer(loop, path):
+        path.write_bytes(b"PNG")
+        return path
+
+    service = StudioService(
+        store=SessionStore(tmp_path / "studio"),
+        adapter_factory=factory,
+        renderer=renderer,
+    )
+    result = service.wait(service.create_session(settings()).session_id)
+
+    assert not list(outside.rglob("loop.json"))
+    assert not list(outside.rglob("piano-roll.png"))
+    for slot in result.slots:
+        assert slot.midi is MidiState.READY
+        assert slot.artifacts.loop is None
+        assert slot.artifacts.piano_roll is None
+        assert DERIVED_WARNING in slot.warnings

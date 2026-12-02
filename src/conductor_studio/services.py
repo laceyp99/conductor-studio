@@ -252,11 +252,12 @@ class StudioService:
         loop_ref = image_ref = None
         warning = None
         try:
-            root = (
-                self.store.session_dir(session_id, must_exist=True)
-                / "variants"
-                / slot_id
-            )
+            session = self.store.session_dir(session_id, must_exist=True)
+            root = session / "variants" / slot_id
+            # Refuse a linked `variants` or slot folder so derived files never
+            # land outside the session. A link swapped in after this check is
+            # not caught; that needs a process already running as the user.
+            SessionStore._contained(root, session)
             root.mkdir(parents=True, exist_ok=True)
             document = (
                 item.loop.model_dump(mode="json")
