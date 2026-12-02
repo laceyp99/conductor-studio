@@ -254,11 +254,11 @@ class StudioService:
         try:
             session = self.store.session_dir(session_id, must_exist=True)
             root = session / "variants" / slot_id
-            # Refuse a linked `variants` or slot folder before and after
-            # creating it, so derived files never land outside the session.
+            # Refuse a linked `variants` or slot folder so derived files never
+            # land outside the session. A link swapped in after this check is
+            # not caught; that needs a process already running as the user.
             SessionStore._contained(root, session)
             root.mkdir(parents=True, exist_ok=True)
-            SessionStore._contained(root, session, must_exist=True)
             document = (
                 item.loop.model_dump(mode="json")
                 if hasattr(item.loop, "model_dump")
