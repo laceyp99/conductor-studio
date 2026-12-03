@@ -340,7 +340,7 @@ _LOCAL_PATHS = (
     "/home/pat/a;b/gen.mid",
     "//nas/music/gen.mid",
     "//home/pat/gen.mid",
-    "/$HOME/gen.mid",
+    "/@scope/pat/gen.mid",
     r"\\nas\music\studio\gen.mid",
 )
 
