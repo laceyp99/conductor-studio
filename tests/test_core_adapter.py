@@ -372,6 +372,20 @@ _LOCAL_PATHS = (
             "CalledProcessError: Command '['fluidsynth', '[path]', '[path]']' "
             "returned non-zero exit status 1.",
         ),
+        # Division operators in Python's own messages are not POSIX paths.
+        *(
+            (
+                TypeError(
+                    f"unsupported operand type(s) for {op}: 'int' and 'NoneType'"
+                ),
+                f"TypeError: unsupported operand type(s) for {op}: 'int' and 'NoneType'",
+            )
+            for op in ("/", "//", "/=", "//=")
+        ),
+        (
+            TypeError("unsupported operand type(s) for /: 'int' in /home/pat/gen.mid"),
+            "TypeError: unsupported operand type(s) for /: 'int' in [path]",
+        ),
     ],
 )
 def test_logged_diagnostic_omits_local_paths(tmp_path, caplog, error, diagnostic):

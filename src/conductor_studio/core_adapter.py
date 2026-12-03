@@ -32,9 +32,13 @@ _MODEL_OUTPUT_ERRORS = ("did not include", "wrong_count")
 # Logged diagnostics must not expose local paths. Quoted text holding a path
 # separator covers subprocess arguments and other quoted paths. An unquoted
 # Windows, network, or POSIX path has no reliable end (spaces, commas, and
-# semicolons are all valid), so it is redacted to the end of its line.
+# semicolons are all valid), so it is redacted to the end of its line. A POSIX
+# path's first slash must be followed by a name character, so operators in
+# Python's own messages ("for /: 'int'", "for //:", "for /=:") stay readable.
 _QUOTED_PATHS = re.compile(r"""(['"])[^'"]*[\\/][^'"]*\1""")
-_PATHS = re.compile(r"""(?:\b[A-Za-z]:[\\/]|\\\\[^\\\s]|(?<![\w:/.\\])/)[^\r\n]*""")
+_PATHS = re.compile(
+    r"""(?:\b[A-Za-z]:[\\/]|\\\\[^\\\s]|(?<![\w:/.\\])/(?=[\w.~-]))[^\r\n]*"""
+)
 
 
 @dataclass(frozen=True)
