@@ -298,6 +298,7 @@ class StudioService:
                 session_id,
                 slot_id,
                 diagnostic(error),
+                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
             )
             with suppress(Exception):
                 self._update_slot(
@@ -349,6 +350,7 @@ class StudioService:
                 session_id,
                 slot_id,
                 diagnostic(error),
+                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
             )
             # Core may already have committed a playable file, so retry saving
             # the renderer's real result once.
@@ -387,7 +389,10 @@ class StudioService:
             return outcome
         except Exception as error:
             _LOGGER.warning(
-                "Generation failed for session %s: %s", session_id, diagnostic(error)
+                "Generation failed for session %s: %s",
+                session_id,
+                diagnostic(error),
+                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
             )
             with suppress(Exception):  # the original persistence error wins
                 self._failure(
@@ -436,6 +441,7 @@ class StudioService:
                     "Studio worker failed for session %s: %s",
                     session_id,
                     diagnostic(error),
+                    exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
                 )
             finally:
                 self._retire(session_id)

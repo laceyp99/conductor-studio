@@ -380,6 +380,7 @@ class CoreAdapter:
                 "Generation batch failed (%s): %s",
                 outcome.failure.category.value,
                 outcome.diagnostic,
+                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
             )
             return outcome
 
@@ -429,7 +430,10 @@ class CoreAdapter:
                 slot.artifacts.audio = None
             self.last_diagnostic = diagnostic(error)
             _LOGGER.warning(
-                "Audio rendering failed for slot %s: %s", slot_id, self.last_diagnostic
+                "Audio rendering failed for slot %s: %s",
+                slot_id,
+                self.last_diagnostic,
+                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
             )
             slot.audio.state = AudioState.FAILED
             slot.audio.failure = FailureInfo(

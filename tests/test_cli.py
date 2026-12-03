@@ -1,4 +1,6 @@
+import logging
 import os
+from pathlib import Path
 
 import gradio as gr
 import pytest
@@ -11,6 +13,14 @@ from conductor_studio.app import _CSS
 @pytest.fixture(autouse=True)
 def isolate_static_paths(monkeypatch):
     monkeypatch.setattr(_StaticFiles, "all_paths", [])
+
+
+@pytest.fixture(autouse=True)
+def restore_studio_logger():
+    logger = logging.getLogger("conductor_studio")
+    saved = logger.handlers[:], logger.level, logger.propagate
+    yield
+    logger.handlers[:], logger.level, logger.propagate = saved
 
 
 class FakeApp:
@@ -68,3 +78,28 @@ def test_network_opt_in_emits_unavoidable_warning(
 
     assert "no authentication" in capsys.readouterr().err
     assert fake.launch_kwargs["share"] is False
+
+
+def test_debug_flag_prints_studio_tracebacks_without_paths(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    monkeypatch.setenv("CONDUCTOR_HOME", str(tmp_path))
+    monkeypatch.setattr("conductor_studio.app.create_app", FakeApp)
+
+    cli.main(["--debug"])
+
+    def broken_step():
+        raise RuntimeError("step broke")
+
+    logger = logging.getLogger("conductor_studio.services")
+    try:
+        broken_step()
+    except RuntimeError:
+        logger.warning("Generation failed: step broke", exc_info=True)
+
+    err = capsys.readouterr().err
+    assert "Generation failed: step broke" in err
+    assert "test_cli.py:" in err
+    assert " in broken_step" in err
+    assert str(Path(__file__).parent) not in err
+    assert logging.getLogger("conductor_studio").propagate is False

@@ -31,6 +31,14 @@ is an explicit, unauthenticated opt-in:
 uv run conductor-studio --host 0.0.0.0 --port 7860 --allow-network
 ```
 
+Failures log one line by default. Add `--debug` to also log a traceback for
+each failure, with frames shown relative to their package (for example
+`conductor_core/midi.py:88 in build_loop`) and paths in error text redacted:
+
+```powershell
+uv run conductor-studio --debug
+```
+
 Studio installs Conductor Core v0.15.0 from the immutable commit below, never
 from a sibling checkout or mutable branch:
 

@@ -25,7 +25,11 @@
   process-memory only.
 - Core stores each batch's provider messages (system, user, reasoning, and
   output) in its batch record under the session. Keep them; do not strip or
-  copy them elsewhere, and never log them.
+  copy them elsewhere, and never log them. Provider error text is not a
+  provider message: log it only through `diagnostic()` redaction.
+- Debug tracebacks (`--debug`) attach only to Studio's `conductor_studio`
+  logger and show package-relative frames. Do not enable root, Core, Gradio,
+  or provider SDK loggers at DEBUG; SDKs can log request content there.
 - Keep session manifests authoritative under the configured Studio root.
 - Serve artifacts directly from `sessions/` using Gradio static paths, without
   publication copies. This intentionally exposes session manifests, metadata,
