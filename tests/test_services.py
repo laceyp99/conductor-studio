@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from conductor_studio import logs
 from conductor_studio.core_adapter import (
     AdapterFailure,
     NormalizedBatchItem,
@@ -504,7 +505,8 @@ def test_unexpected_worker_error_is_logged_and_releases_the_session(tmp_path, ca
     def work():
         raise RuntimeError("worker broke reading C:/private/loop.json")
 
-    with caplog.at_level("ERROR", logger="conductor_studio"):
+    # A DEBUG level alone (no --debug) must not attach a raw traceback.
+    with caplog.at_level("DEBUG", logger="conductor_studio"):
         with service._state_lock:
             service._start("session", work)
             executor = service._executors["session"]
@@ -517,7 +519,10 @@ def test_unexpected_worker_error_is_logged_and_releases_the_session(tmp_path, ca
     assert not caplog.records[0].exc_info  # tracebacks need --debug
 
 
-def test_debug_worker_error_logs_package_relative_redacted_traceback(tmp_path, caplog):
+def test_debug_worker_error_logs_package_relative_redacted_traceback(
+    tmp_path, monkeypatch, caplog
+):
+    monkeypatch.setattr(logs, "_tracebacks", True)
     service, _ = make_service(tmp_path)
 
     def work():

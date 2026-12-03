@@ -16,6 +16,7 @@ from conductor_core.config import ProviderCredentials
 from conductor_core.storage import FilesystemArtifactStore
 from pydantic import ValidationError
 
+from .logs import tracebacks_enabled
 from .models import AudioState, ErrorCategory, FailureInfo, MidiState, SessionManifest
 from .storage import SessionStore
 
@@ -380,7 +381,7 @@ class CoreAdapter:
                 "Generation batch failed (%s): %s",
                 outcome.failure.category.value,
                 outcome.diagnostic,
-                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
+                exc_info=tracebacks_enabled(),
             )
             return outcome
 
@@ -433,7 +434,7 @@ class CoreAdapter:
                 "Audio rendering failed for slot %s: %s",
                 slot_id,
                 self.last_diagnostic,
-                exc_info=_LOGGER.isEnabledFor(logging.DEBUG),
+                exc_info=tracebacks_enabled(),
             )
             slot.audio.state = AudioState.FAILED
             slot.audio.failure = FailureInfo(

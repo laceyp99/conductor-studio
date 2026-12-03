@@ -14,9 +14,16 @@ import sys
 import traceback
 from types import TracebackType
 
-from .core_adapter import diagnostic
-
 _ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None]
+# Set only by enable_debug_logging(). A DEBUG level set elsewhere (root logger,
+# test runner) must not attach tracebacks, because another handler would print
+# them raw, with full paths and unredacted error text.
+_tracebacks = False
+
+
+def tracebacks_enabled() -> bool:
+    """Whether failure logs attach a traceback (``exc_info``); see ``--debug``."""
+    return _tracebacks
 
 
 def _tail(filename: str) -> str:
@@ -48,6 +55,8 @@ class DebugFormatter(logging.Formatter):
     """Format tracebacks as package-relative frames with redacted messages."""
 
     def formatException(self, ei: _ExcInfo) -> str:
+        from .core_adapter import diagnostic  # core_adapter imports this module
+
         error: BaseException | None = ei[1]
         lines: list[str] = []
         seen: set[int] = set()
@@ -70,6 +79,7 @@ class DebugFormatter(logging.Formatter):
 
 def enable_debug_logging() -> None:
     """Send Studio's logs, with tracebacks, to stderr at DEBUG level."""
+    global _tracebacks
     handler = logging.StreamHandler()
     handler.setFormatter(
         DebugFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -79,3 +89,4 @@ def enable_debug_logging() -> None:
     logger.setLevel(logging.DEBUG)
     # Records stop here, so a root handler cannot print the raw traceback.
     logger.propagate = False
+    _tracebacks = True

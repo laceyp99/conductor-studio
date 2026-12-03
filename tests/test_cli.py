@@ -6,7 +6,7 @@ import gradio as gr
 import pytest
 from gradio.data_classes import _StaticFiles
 
-from conductor_studio import cli
+from conductor_studio import cli, logs
 from conductor_studio.app import _CSS
 
 
@@ -16,7 +16,8 @@ def isolate_static_paths(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def restore_studio_logger():
+def restore_studio_logger(monkeypatch):
+    monkeypatch.setattr(logs, "_tracebacks", False)
     logger = logging.getLogger("conductor_studio")
     saved = logger.handlers[:], logger.level, logger.propagate
     yield
