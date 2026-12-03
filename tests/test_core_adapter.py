@@ -338,6 +338,9 @@ _LOCAL_PATHS = (
     r"C:\Users\Pat Lacey\studio\gen.mid",
     r"C:\Users\Lacey, Pat\studio\gen.mid",
     "/home/pat/a;b/gen.mid",
+    "//nas/music/gen.mid",
+    "//home/pat/gen.mid",
+    "/$HOME/gen.mid",
     r"\\nas\music\studio\gen.mid",
 )
 
@@ -385,6 +388,12 @@ _LOCAL_PATHS = (
         (
             TypeError("unsupported operand type(s) for /: 'int' in /home/pat/gen.mid"),
             "TypeError: unsupported operand type(s) for /: 'int' in [path]",
+        ),
+        (
+            TypeError(
+                "unsupported operand type(s) for //: 'int' in //home/pat/gen.mid"
+            ),
+            "TypeError: unsupported operand type(s) for //: 'int' in [path]",
         ),
     ],
 )

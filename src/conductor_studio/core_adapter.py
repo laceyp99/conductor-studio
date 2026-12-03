@@ -33,11 +33,12 @@ _MODEL_OUTPUT_ERRORS = ("did not include", "wrong_count")
 # separator covers subprocess arguments and other quoted paths. An unquoted
 # Windows, network, or POSIX path has no reliable end (spaces, commas, and
 # semicolons are all valid), so it is redacted to the end of its line. A POSIX
-# path's first slash must be followed by a name character, so operators in
-# Python's own messages ("for /: 'int'", "for //:", "for /=:") stay readable.
+# path starts with one or more slashes (``//nas/...`` too); only slashes
+# followed by whitespace, ``:``, or ``=`` are skipped, so operators in Python's
+# own messages ("for /: 'int'", "for //:", "for /=:", "3 / 4") stay readable.
 _QUOTED_PATHS = re.compile(r"""(['"])[^'"]*[\\/][^'"]*\1""")
 _PATHS = re.compile(
-    r"""(?:\b[A-Za-z]:[\\/]|\\\\[^\\\s]|(?<![\w:/.\\])/(?=[\w.~-]))[^\r\n]*"""
+    r"""(?:\b[A-Za-z]:[\\/]|\\\\[^\\\s]|(?<![\w:/.\\])/+(?=[^\s/:=]))[^\r\n]*"""
 )
 
 
