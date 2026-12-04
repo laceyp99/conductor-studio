@@ -395,6 +395,21 @@ _LOCAL_PATHS = (
             ),
             "TypeError: unsupported operand type(s) for //: 'int' in [path]",
         ),
+        # A docs link in a provider message is not a local path.
+        (
+            RuntimeError(
+                "Error code: 401 - {'message': 'Incorrect API key provided: "
+                "sk-inval***-123. You can find your API key at "
+                "https://platform.openai.com/account/api-keys.'}"
+            ),
+            "RuntimeError: Error code: 401 - {'message': 'Incorrect API key "
+            "provided: [redacted]***-123. You can find your API key at "
+            "https://platform.openai.com/account/api-keys.'}",
+        ),
+        (
+            RuntimeError("bad file 'see https://example.com/a for /home/pat/gen.mid'"),
+            "RuntimeError: bad file '[path]'",
+        ),
     ],
 )
 def test_logged_diagnostic_omits_local_paths(tmp_path, caplog, error, diagnostic):
