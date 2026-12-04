@@ -24,6 +24,8 @@ _LOGGER = logging.getLogger(__name__)
 _SECRETS = (
     re.compile(r"(?i)(?:api[_ -]?key|token|secret|password)\s*[:=]\s*[^\s,;]+"),
     re.compile(r"\b(?:sk|key|token|ghp|xoxb)[-_][A-Za-z0-9_-]+\b"),
+    # OpenAI echoes a short or mistyped key unmasked: "API key provided: abc."
+    re.compile(r"(?i)(?<=api key provided: )[^\s'\"]*[^\s'\".]"),
     # URL login details (``https://user:pass@host``) and ``?key=`` query values.
     re.compile(r"(?<=//)[^/\s@'\"]+(?=@)"),
     re.compile(r"(?i)(?<=[?&]key=)[^\s&'\"]+"),

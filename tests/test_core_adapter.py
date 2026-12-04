@@ -403,7 +403,7 @@ _LOCAL_PATHS = (
                 "https://platform.openai.com/account/api-keys.'}"
             ),
             "RuntimeError: Error code: 401 - {'message': 'Incorrect API key "
-            "provided: [redacted]***-123. You can find your API key at "
+            "provided: [redacted]. You can find your API key at "
             "https://platform.openai.com/account/api-keys.'}",
         ),
         (
