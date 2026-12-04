@@ -20,11 +20,20 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="permit a non-loopback bind; there is no authentication",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="log tracebacks for Studio failures (package-relative paths only)",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.debug:
+        from conductor_studio.logs import enable_debug_logging
+
+        enable_debug_logging()
     config = LaunchConfig(args.host, args.port, args.allow_network)
     if not config.is_loopback:
         warning = (

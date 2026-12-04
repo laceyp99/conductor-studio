@@ -16,6 +16,7 @@ from conductor_core.config import ProviderCredentials
 from conductor_core.storage import FilesystemArtifactStore
 from pydantic import ValidationError
 
+from .logs import tracebacks_enabled
 from .models import AudioState, ErrorCategory, FailureInfo, MidiState, SessionManifest
 from .storage import SessionStore
 
@@ -23,17 +24,30 @@ _LOGGER = logging.getLogger(__name__)
 _SECRETS = (
     re.compile(r"(?i)(?:api[_ -]?key|token|secret|password)\s*[:=]\s*[^\s,;]+"),
     re.compile(r"\b(?:sk|key|token|ghp|xoxb)[-_][A-Za-z0-9_-]+\b"),
+    # OpenAI echoes a short or mistyped key unmasked: "API key provided: abc."
+    re.compile(r"(?i)(?<=api key provided: )[^\s'\"]*[^\s'\".]"),
+    # URL login details (``https://user:pass@host``) and ``?key=`` query values.
+    re.compile(r"(?<=//)[^/\s@'\"]+(?=@)"),
+    re.compile(r"(?i)(?<=[?&]key=)[^\s&'\"]+"),
 )
 # Core ValueError text for a model that answered without calling its tool.
 _MISSING_TOOL_CALL = "did not call"
 # Core ValueError text for a model reply that cannot become four variations.
 _MODEL_OUTPUT_ERRORS = ("did not include", "wrong_count")
 # Logged diagnostics must not expose local paths. Quoted text holding a path
-# separator covers subprocess arguments and other quoted paths. An unquoted
+# separator covers subprocess arguments and other quoted paths; slashes inside
+# an http(s) URL don't count, so provider messages that link to docs stay
+# readable (``_PATHS`` still checks the URL text). An unquoted
 # Windows, network, or POSIX path has no reliable end (spaces, commas, and
-# semicolons are all valid), so it is redacted to the end of its line.
-_QUOTED_PATHS = re.compile(r"""(['"])[^'"]*[\\/][^'"]*\1""")
-_PATHS = re.compile(r"""(?:\b[A-Za-z]:[\\/]|\\\\[^\\\s]|(?<![\w:/.\\])/)[^\r\n]*""")
+# semicolons are all valid), so it is redacted to the end of its line. A POSIX
+# path starts with one or more slashes (``//nas/...`` too); only slashes
+# followed by whitespace, ``:``, or ``=`` are skipped, so operators in Python's
+# own messages ("for /: 'int'", "for //:", "for /=:", "3 / 4") stay readable.
+_QUOTED_PATHS = re.compile(r"""(['"])([^'"]*[\\/][^'"]*)\1""")
+_WEB_URLS = re.compile(r"(?i)\bhttps?://\S*")
+_PATHS = re.compile(
+    r"""(?:\b[A-Za-z]:[\\/]|\\\\[^\\\s]|(?<![\w:/.\\])/+(?=[^\s/:=]))[^\r\n]*"""
+)
 
 
 @dataclass(frozen=True)
@@ -122,8 +136,15 @@ def _path_free(error: BaseException) -> str:
         if error.errno is not None:
             text = f"[Errno {error.errno}] {text}"
         return f"{text}: [path]" if error.filename is not None else text
-    text = _QUOTED_PATHS.sub(r"\1[path]\1", str(error))
+    text = _QUOTED_PATHS.sub(_redact_quoted_path, str(error))
     return _PATHS.sub("[path]", text)
+
+
+def _redact_quoted_path(match: re.Match[str]) -> str:
+    quote, inner = match.groups()
+    if re.search(r"[\\/]", _WEB_URLS.sub("", inner)):
+        return f"{quote}[path]{quote}"
+    return match[0]
 
 
 def _safe(value: Any, limit: int = 500) -> str:
@@ -380,6 +401,7 @@ class CoreAdapter:
                 "Generation batch failed (%s): %s",
                 outcome.failure.category.value,
                 outcome.diagnostic,
+                exc_info=tracebacks_enabled(),
             )
             return outcome
 
@@ -429,7 +451,10 @@ class CoreAdapter:
                 slot.artifacts.audio = None
             self.last_diagnostic = diagnostic(error)
             _LOGGER.warning(
-                "Audio rendering failed for slot %s: %s", slot_id, self.last_diagnostic
+                "Audio rendering failed for slot %s: %s",
+                slot_id,
+                self.last_diagnostic,
+                exc_info=tracebacks_enabled(),
             )
             slot.audio.state = AudioState.FAILED
             slot.audio.failure = FailureInfo(

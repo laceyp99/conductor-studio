@@ -338,6 +338,9 @@ _LOCAL_PATHS = (
     r"C:\Users\Pat Lacey\studio\gen.mid",
     r"C:\Users\Lacey, Pat\studio\gen.mid",
     "/home/pat/a;b/gen.mid",
+    "//nas/music/gen.mid",
+    "//home/pat/gen.mid",
+    "/@scope/pat/gen.mid",
     r"\\nas\music\studio\gen.mid",
 )
 
@@ -371,6 +374,54 @@ _LOCAL_PATHS = (
             ),
             "CalledProcessError: Command '['fluidsynth', '[path]', '[path]']' "
             "returned non-zero exit status 1.",
+        ),
+        # Division operators in Python's own messages are not POSIX paths.
+        *(
+            (
+                TypeError(
+                    f"unsupported operand type(s) for {op}: 'int' and 'NoneType'"
+                ),
+                f"TypeError: unsupported operand type(s) for {op}: 'int' and 'NoneType'",
+            )
+            for op in ("/", "//", "/=", "//=")
+        ),
+        (
+            TypeError("unsupported operand type(s) for /: 'int' in /home/pat/gen.mid"),
+            "TypeError: unsupported operand type(s) for /: 'int' in [path]",
+        ),
+        (
+            TypeError(
+                "unsupported operand type(s) for //: 'int' in //home/pat/gen.mid"
+            ),
+            "TypeError: unsupported operand type(s) for //: 'int' in [path]",
+        ),
+        # A docs link in a provider message is not a local path.
+        (
+            RuntimeError(
+                "Error code: 401 - {'message': 'Incorrect API key provided: "
+                "sk-inval***-123. You can find your API key at "
+                "https://platform.openai.com/account/api-keys.'}"
+            ),
+            "RuntimeError: Error code: 401 - {'message': 'Incorrect API key "
+            "provided: [redacted]. You can find your API key at "
+            "https://platform.openai.com/account/api-keys.'}",
+        ),
+        (
+            RuntimeError("bad file 'see https://example.com/a for /home/pat/gen.mid'"),
+            "RuntimeError: bad file '[path]'",
+        ),
+        (
+            RuntimeError("bad url 'https://x.com/a?f=/home/pat/gen.mid'"),
+            "RuntimeError: bad url 'https://x.com/a?f=[path]",
+        ),
+        # A readable URL still hides credentials it carries.
+        (
+            RuntimeError(
+                "failed for 'http://pat:hunter2@ollama.lan:11434/api/chat' and "
+                "'https://x.com/v1?key=AIzaSyA1b2c3&alt=json'"
+            ),
+            "RuntimeError: failed for 'http://[redacted]@ollama.lan:11434/api/chat' "
+            "and 'https://x.com/v1?key=[redacted]&alt=json'",
         ),
     ],
 )
