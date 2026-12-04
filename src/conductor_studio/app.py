@@ -34,7 +34,7 @@ _UNSET = object()
 _CSS = """
 :root { --studio-ink:#10141d; --studio-panel:#171d29; --studio-line:#344156; }
 body { background:var(--studio-ink); } #studio-shell { max-width:1440px; margin:0 auto; }
-#variant-grid { display:grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap:1rem; align-items:start; }
+#variant-grid { display:grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap:1rem; padding:.5rem; align-items:start; }
 #variant-grid > .variant-card { width:100% !important; min-width:0 !important; flex:none !important; }
 .variant-card { min-width:0 !important; border:1px solid var(--studio-line); border-radius:14px; padding:1rem; background:var(--studio-panel); }
 .piano-roll .modebar { left:2px !important; right:auto !important; top:2px !important; display:flex; flex-direction:column; }
@@ -1192,7 +1192,7 @@ def create_app(
                 gr.Markdown(
                     "Piano rolls · 4 bars · sixteenth-note resolution · color intensity follows velocity"
                 )
-                with gr.Row(elem_id="variant-grid"):
+                with gr.Row(elem_id="variant-grid") as variant_grid:
                     cards = [_build_card(gr, slot) for slot in VariantSlot.SLOT_IDS]
                 accounting = gr.Markdown(
                     "Cost unavailable", elem_classes=["accounting"]
@@ -1246,7 +1246,8 @@ def create_app(
             concurrency_limit=1,
             concurrency_id="generation",
             api_visibility="private",
-            show_progress="minimal",
+            show_progress="full",
+            show_progress_on=variant_grid,
         )
         prompt_event_handle = prompt.submit(
             generate_event,
@@ -1255,6 +1256,8 @@ def create_app(
             concurrency_limit=1,
             concurrency_id="generation",
             api_visibility="private",
+            show_progress="full",
+            show_progress_on=variant_grid,
         )
         favorite_outputs = [
             favorite_choice,

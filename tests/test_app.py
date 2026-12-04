@@ -211,6 +211,25 @@ def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path
     # Four cards plus the selected favorite.
     assert button_values.count("Retry audio") == 5
     assert "Generate Variations" in button_values
+    generate = next(
+        component
+        for component in config["components"]
+        if component["type"] == "button"
+        and component["props"]["value"] == "Generate Variations"
+    )
+    variant_grid = next(
+        component
+        for component in config["components"]
+        if component["props"].get("elem_id") == "variant-grid"
+    )
+    for target in ((generate["id"], "click"), (prompt["id"], "submit")):
+        (handler,) = [
+            dependency
+            for dependency in config["dependencies"]
+            if target in map(tuple, dependency["targets"])
+        ]
+        assert handler["show_progress"] == "full"
+        assert handler["show_progress_on"] == [variant_grid["id"]]
     audio_players = [
         component for component in config["components"] if component["type"] == "audio"
     ]
