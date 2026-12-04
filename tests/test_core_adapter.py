@@ -410,6 +410,19 @@ _LOCAL_PATHS = (
             RuntimeError("bad file 'see https://example.com/a for /home/pat/gen.mid'"),
             "RuntimeError: bad file '[path]'",
         ),
+        (
+            RuntimeError("bad url 'https://x.com/a?f=/home/pat/gen.mid'"),
+            "RuntimeError: bad url 'https://x.com/a?f=[path]",
+        ),
+        # A readable URL still hides credentials it carries.
+        (
+            RuntimeError(
+                "failed for 'http://pat:hunter2@ollama.lan:11434/api/chat' and "
+                "'https://x.com/v1?key=AIzaSyA1b2c3&alt=json'"
+            ),
+            "RuntimeError: failed for 'http://[redacted]@ollama.lan:11434/api/chat' "
+            "and 'https://x.com/v1?key=[redacted]&alt=json'",
+        ),
     ],
 )
 def test_logged_diagnostic_omits_local_paths(tmp_path, caplog, error, diagnostic):

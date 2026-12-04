@@ -24,6 +24,9 @@ _LOGGER = logging.getLogger(__name__)
 _SECRETS = (
     re.compile(r"(?i)(?:api[_ -]?key|token|secret|password)\s*[:=]\s*[^\s,;]+"),
     re.compile(r"\b(?:sk|key|token|ghp|xoxb)[-_][A-Za-z0-9_-]+\b"),
+    # URL login details (``https://user:pass@host``) and ``?key=`` query values.
+    re.compile(r"(?<=//)[^/\s@'\"]+(?=@)"),
+    re.compile(r"(?i)(?<=[?&]key=)[^\s&'\"]+"),
 )
 # Core ValueError text for a model that answered without calling its tool.
 _MISSING_TOOL_CALL = "did not call"
