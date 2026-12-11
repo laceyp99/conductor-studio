@@ -120,6 +120,8 @@ class _Catalog:
 
 
 def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path: Path):
+    import gradio as gr
+
     class Service:
         class Store:
             studio_root = tmp_path
@@ -315,21 +317,23 @@ def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path
         if component_by_id[child["id"]].get("props", {}).get("elem_id") == "results"
     )
     assert tabs_id != results_id
-    # Results show under Generate and History only; each tab toggles them.
-    tab_ids = {
-        component["props"]["id"]: component["id"]
-        for component in config["components"]
-        if component.get("type") == "tabitem"
-    }
-    visibility_targets = {
-        dependency["targets"][0][0]
+    (visibility,) = [
+        dependency
         for dependency in config["dependencies"]
-        if dependency["targets"][0][1] == "select"
+        if (tabs_id, "select") in map(tuple, dependency["targets"])
         and dependency["outputs"] == [results_id]
-    }
-    assert visibility_targets == {
-        tab_ids[tab] for tab in ("generate", "history", "favorites", "settings")
-    }
+    ]
+    assert visibility["collects_event_data"]
+
+    async def switch_tabs():
+        for index, tab in enumerate(("settings", "generate", "favorites", "history")):
+            event = gr.EventData(
+                app.blocks[tabs_id], {"id": tab, "index": index, "value": tab.title()}
+            )
+            result = await app.process_api(visibility["id"], [], event_data=event)
+            assert result["data"][0]["visible"] is (tab in {"generate", "history"})
+
+    asyncio.run(switch_tabs())
 
 
 def test_create_app_opens_on_the_newest_google_model(tmp_path: Path):
