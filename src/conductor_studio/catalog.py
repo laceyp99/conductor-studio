@@ -474,7 +474,7 @@ class ModelCatalog:
         return self._ollama_capabilities[model]
 
     def refresh_ollama(self, host: str | None = None) -> OllamaReadiness:
-        """List names only; invalidate capability data on every explicit refresh."""
+        """Refresh the filtered model list and clear cached capabilities."""
         with self._ollama_lock:
             return self._refresh_ollama(host or DEFAULT_OLLAMA_HOST)
 

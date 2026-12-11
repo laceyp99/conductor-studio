@@ -39,12 +39,12 @@ each failure, with frames shown relative to their package (for example
 uv run conductor-studio --debug
 ```
 
-Studio installs Conductor Core v0.15.0 from the immutable commit below, never
+Studio installs Conductor Core v0.16.2 from the immutable commit below, never
 from a sibling checkout or mutable branch:
 
 ```text
 https://github.com/laceyp99/conductor-core.git
-92d8964f051dd74e185a90f8f76a1f3016bcb4c4
+45f5161ce4317bc63cbda65fa92c0176980b102a
 ```
 
 ## Credentials and controls
@@ -90,8 +90,8 @@ Studio neither offers nor emulates one.
 ### Ollama model discovery
 
 Ollama models are discovered when the page loads and again on **Refresh Ollama
-models**. Discovery lists names without inspecting each installed model. Studio
-loads capabilities only for the selected model and caches them until the next
+models**. Core checks each installed model and filters out those that report
+no completion support. Studio caches controls for the selected model until the next
 refresh, including when switching hosts. Their controls follow the same rules,
 based on the per-model capabilities Core reads from Ollama. Selected-model
 inspection and name listing use a two-second request timeout by default. Listing
