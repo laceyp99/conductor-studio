@@ -1,7 +1,5 @@
 """Gradio presentation and testable Studio handlers."""
 
-from __future__ import annotations
-
 import base64
 import json
 from collections.abc import Callable, Iterator
@@ -1012,7 +1010,7 @@ def create_app(
             control_mode = gr.State(controls.mode)
             requested_temperature = gr.State(controls.requested_temperature)
             with gr.Tabs(selected="generate") as tabs:
-                with gr.Tab("Generate", id="generate") as generate_tab:
+                with gr.Tab("Generate", id="generate"):
                     # Musical loop parameters on the left, generation
                     # parameters on the right, side by side.
                     with gr.Row(elem_id="generation-controls"):
@@ -1142,7 +1140,7 @@ def create_app(
                             show_label=False,
                             choices=(),
                         )
-                with gr.Tab("Settings", id="settings") as settings_tab:
+                with gr.Tab("Settings", id="settings"):
                     with gr.Row(elem_id="settings-cards"):
                         with gr.Column(min_width=280, elem_classes=["settings-card"]):
                             gr.Markdown("### Cloud providers")
@@ -1774,19 +1772,18 @@ def create_app(
             concurrency_limit=1,
             concurrency_id="library",
         )
-        for tab, shows_results in (
-            (generate_tab, True),
-            (history_tab, True),
-            (favorites_tab, False),
-            (settings_tab, False),
-        ):
-            tab.select(
-                lambda visible=shows_results: _update(visible=visible),
-                None,
-                results,
-                js=_PAUSE_AUDIO_JS,
-                api_visibility="private",
-            )
+
+        # Gradio 6.26 skips the first tab's own select event on return.
+        def results_visibility(evt: gr.SelectData) -> Any:
+            return _update(visible=evt.id in {"generate", "history"})
+
+        tabs.select(
+            results_visibility,
+            None,
+            results,
+            js=_PAUSE_AUDIO_JS,
+            api_visibility="private",
+        )
         favorites_tab.select(
             lambda selected, previous: refreshed_favorites(
                 selected, previous, entering=True
