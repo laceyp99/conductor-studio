@@ -98,7 +98,7 @@ ProgressCallback = Callable[[NormalizedBatchProgress], None]
 
 
 def ollama_model_list(*, host_address: str, request_timeout: float) -> list[str]:
-    """List installed names with a bounded Core network request."""
+    """List eligible Ollama models with a timeout per request."""
     from conductor_core.providers.ollama import get_model_list
 
     return get_model_list(host_address=host_address, request_timeout=request_timeout)
