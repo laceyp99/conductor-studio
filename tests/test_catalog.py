@@ -273,7 +273,7 @@ def test_provider_and_model_must_be_separate_exact_lookups() -> None:
         catalog.lookup("gpt-4.1", "gpt-4.1")
 
 
-def test_core_discovery_inspects_only_selection_and_refresh_invalidates_cache(
+def test_core_discovery_filters_models_and_refresh_invalidates_cache(
     monkeypatch,
 ):
     from conductor_core.providers import ollama
@@ -293,13 +293,17 @@ def test_core_discovery_inspects_only_selection_and_refresh_invalidates_cache(
         def list(self):
             calls.append((self.host, "list"))
             return SimpleNamespace(
-                models=[SimpleNamespace(model=m) for m in ("plain", "thinker")]
+                models=[SimpleNamespace(model=m) for m in ("plain", "thinker", "embed")]
             )
 
         def show(self, model):
             calls.append((self.host, "show", model))
             return SimpleNamespace(
-                capabilities=["thinking"] if model == "thinker" else [],
+                capabilities={
+                    "plain": ["completion"],
+                    "thinker": ["completion", "thinking"],
+                    "embed": ["embedding"],
+                }[model],
                 thinking={"values": [False, "low", "high"]},
             )
 
@@ -311,9 +315,9 @@ def test_core_discovery_inspects_only_selection_and_refresh_invalidates_cache(
     catalog = ModelCatalog(model_info_loader=_info, ollama_timeout=1.25)
     controller = StudioController(object(), catalog, CredentialStore({}))
     controller.refresh_ollama("http://one")
-    assert calls == [("http://one", "list")]
-    assert len(catalog.models("Ollama")) == 2
-    assert calls == [("http://one", "list")]
+    calls.clear()
+    assert {item.model for item in catalog.models("Ollama")} == {"plain", "thinker"}
+    assert not calls
 
     view = controller.control_view("Ollama", "thinker")
     assert view.mode == "effort"
@@ -328,9 +332,11 @@ def test_core_discovery_inspects_only_selection_and_refresh_invalidates_cache(
     controller.control_view("Ollama", "plain")
     assert calls[-1] == ("http://one", "show", "plain")
     controller.refresh_ollama("http://one")
+    calls.clear()
     controller.control_view("Ollama", "thinker")
-    assert calls.count(("http://one", "show", "thinker")) == 2
+    assert calls[-1] == ("http://one", "show", "thinker")
     controller.refresh_ollama("http://two")
+    calls.clear()
     controller.control_view("Ollama", "thinker")
     assert calls[-1] == ("http://two", "show", "thinker")
 
