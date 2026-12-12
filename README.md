@@ -1,8 +1,8 @@
 # Conductor Studio
 
-Conductor Studio is a local-first Gradio application for comparing four musical
+Conductor Studio is a local-first Gradio application for comparing two to eight musical
 loop variations. One Generate click creates a new Studio session and makes one
-Conductor Core batch request for four ordered items. The prompt, musical
+Conductor Core batch request for the selected number of variations. The prompt, musical
 settings, provider, model, and generation controls are immutable for that
 session; generate again to start a separate request.
 
@@ -113,13 +113,14 @@ automatically.
 
 ## Batch workflow and accounting
 
-1. In the left column choose a key and scale and enter a description; in the
-   right column choose a provider, model, and the controls offered for that
-   model. Then select **Generate Variations**.
+1. Under **Loop Parameters**, choose a key and scale, enter a description,
+   and set **Variations** from 2 to 8 (default 4). Under **Generation Parameters**,
+   choose a provider, model, and the controls offered for that model. Then
+   select **Generate Variations**.
 2. Submit once. Studio first persists the complete queued manifest, then sends
-   one request for four variations.
-3. All four cards share provider progress. Ordered MIDI processing may be shown,
-   but no result reference or download is published until all four items pass
+   one request for the selected number of variations.
+3. All cards share provider progress. Ordered MIDI processing may be shown,
+   but no result reference or download is published until all requested items pass
    validation and are saved atomically.
 4. Cost and available input, output, and total token counts are recorded once
    for the batch and displayed beneath its cards.
@@ -131,7 +132,7 @@ automatically.
    Favorites presents one loop with a scrollable list on the right, ordered
    by newest generated session. Opening Favorites selects the top loop;
    starring and unstarring update the collection immediately. Use **Open
-   source session** to see its original four variations in History.
+   source session** to see its original variations in History.
    Changing loops stops playback; audio never starts automatically. Missing
    files remain listed with a warning, and can still be unfavorited. After
    restoring a file, **Refresh media** rechecks the selected loop. **Retry
@@ -148,7 +149,7 @@ previous fullscreen button is no longer offered. Before a variant has a loop, it
 piano roll shows an empty four-bar grid.
 
 After successful MIDI publication, Studio derives loop JSON and piano-roll
-images and may render up to four MP3 previews. Those jobs are optional: a roll
+images and may render one MP3 preview per variation. Those jobs are optional: a roll
 or audio failure never invalidates MIDI. Audio-only retry uses the existing
 contained MIDI and never makes an LLM request.
 
@@ -168,7 +169,7 @@ The filesystem under `~/.conductor/studio/` is authoritative:
             loop.mid
             loop-<timestamp>.mp3
           variations/
-      variants/01/ ... variants/04/
+      variants/01/ ... variants/08/  (up to the selected count)
         loop.json
         piano-roll.png
 ```
@@ -192,7 +193,7 @@ records under that session; a later new session may incur another provider
 charge.
 
 **Delete session permanently** removes the complete session directory, including
-all four variants, favorites, manifests, backups, and Core records. It cannot
+all variants, favorites, manifests, backups, and Core records. It cannot
 be undone. Deletion is refused while that session is generating or rendering
 audio. A filesystem error can leave a partial directory; Studio reports the
 failure.
@@ -231,7 +232,7 @@ Leave `plan.md`, `decisions.md`, and review/scratch notes uncommitted.
 
 - Launch on localhost and verify all three capability-driven control modes.
 - Generate once and confirm shared request progress, ordered MIDI processing,
-  atomic four-download publication, and batch accounting.
+  atomic batch publication, and batch accounting.
 - Force a batch failure and verify all cards fail together with one sanitized
   error; Generate should create a new session.
 - Remove FluidSynth or FFmpeg and verify MIDI remains usable, then retry audio

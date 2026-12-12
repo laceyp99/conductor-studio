@@ -30,9 +30,10 @@ from conductor_studio.models import (
 from conductor_studio.variation import create_manifest
 
 
-def _manifest():
+def _manifest(count=4):
     settings = SessionSettings(
         prompt="pulse",
+        variation_count=count,
         key="D",
         scale="Minor",
         provider="OpenAI",
@@ -69,7 +70,8 @@ def _result(root, indexes=(0, 1, 2, 3), received=4, status="complete"):
     return SimpleNamespace(status=status, metadata=metadata, items=tuple(items))
 
 
-def test_batch_request_engine_config_progress_and_accounting(tmp_path):
+@pytest.mark.parametrize("count", [2, 4, 8])
+def test_batch_request_engine_config_progress_and_accounting(tmp_path, count):
     configs, progress = [], []
 
     class Engine:
@@ -78,7 +80,7 @@ def test_batch_request_engine_config_progress_and_accounting(tmp_path):
 
         def generate_variations(self, request, progress_callback):
             assert (request.count, request.render_audio, request.temperature) == (
-                4,
+                count,
                 False,
                 0.3,
             )
@@ -90,27 +92,31 @@ def test_batch_request_engine_config_progress_and_accounting(tmp_path):
                     "midi",
                     "One",
                     batch_id="batch-1",
-                    variation_index=0,
+                    variation_index=count - 1,
                     status="complete",
                 )
             )
-            return _result(Path(configs[0].artifact_root))
+            result = _result(
+                Path(configs[0].artifact_root), indexes=range(count), received=count
+            )
+            result.metadata.requested_count = count
+            return result
 
     adapter = CoreAdapter(
         tmp_path,
         ProviderCredentials(openai_api_key="memory-only"),
         engine_factory=Engine,
     )
-    outcome = adapter.generate_batch(_manifest(), progress.append)
+    outcome = adapter.generate_batch(_manifest(count), progress.append)
     assert isinstance(outcome, NormalizedBatchResult)
     assert Path(configs[0].artifact_root) == tmp_path / "core" / "generations"
     assert configs[0].max_generations is None
     assert configs[0].provider_credentials.openai_api_key == "memory-only"
     assert [(p.batch_id, p.index, p.status) for p in progress] == [
         ("batch-1", None, None),
-        ("batch-1", 0, "complete"),
+        ("batch-1", count - 1, "complete"),
     ]
-    assert outcome.generation_ids == ("gen-0", "gen-1", "gen-2", "gen-3")
+    assert outcome.generation_ids == tuple(f"gen-{i}" for i in range(count))
     assert outcome.items[0].midi_path == "core/generations/gen_0/loop.mid"
     assert outcome.items[0].warnings == ("warning 0",)
     assert outcome.total_cost == 0.12
@@ -129,17 +135,19 @@ def test_wrong_count_indexes_missing_and_unsafe_paths_are_rejected(tmp_path):
         _result(root, indexes=(1, 0, 2, 3)),
     ):
         with pytest.raises(ValueError, match=r"incomplete|indexes"):
-            adapter.normalize_result(result)
+            adapter.normalize_result(result, 4)
+    with pytest.raises(ValueError, match="wrong variation count"):
+        adapter.normalize_result(_result(root), 2)
     missing = _result(root)
     Path(missing.items[0].generation.midi_path).unlink()
     with pytest.raises(ValueError, match="missing"):
-        adapter.normalize_result(missing)
+        adapter.normalize_result(missing, 4)
     escaped = _result(root)
     outside = tmp_path.parent / "outside.mid"
     outside.write_bytes(b"MThd")
     escaped.items[0].generation.midi_path = str(outside)
     with pytest.raises(ValueError, match="unsafe"):
-        adapter.normalize_result(escaped)
+        adapter.normalize_result(escaped, 4)
 
 
 @pytest.mark.parametrize("problem", ["wrong_count", "missing_midi"])
@@ -180,7 +188,7 @@ def test_symlinked_midi_is_rejected(tmp_path):
     except OSError:
         pytest.skip("symlinks are unavailable")
     with pytest.raises(ValueError, match="unsafe"):
-        CoreAdapter(tmp_path).normalize_result(result)
+        CoreAdapter(tmp_path).normalize_result(result, 4)
 
 
 _MESSAGES = [
@@ -290,7 +298,7 @@ def _model_validation_error():
         (
             _model_validation_error(),
             ErrorCategory.VALIDATION,
-            "did not contain four valid variations",
+            "did not contain the requested number of valid variations",
         ),
         (
             TypeError("unexpected keyword argument 'betas'"),
@@ -458,7 +466,10 @@ def test_wrong_count_failure_logs_core_diagnostic_without_secrets(tmp_path, capl
         outcome = CoreAdapter(tmp_path, engine_factory=Engine).generate_batch(
             _manifest()
         )
-    assert "did not contain four valid variations" in outcome.failure.message
+    assert (
+        "did not contain the requested number of valid variations"
+        in outcome.failure.message
+    )
     assert "Provider returned 3 variations" in caplog.text
     assert "sk-x1" not in caplog.text
 

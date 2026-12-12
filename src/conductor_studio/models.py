@@ -10,6 +10,10 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+MIN_VARIATIONS = 2
+MAX_VARIATIONS = 8
+DEFAULT_VARIATIONS = 4
+
 
 class SlotState(StrEnum):
     QUEUED = "queued"
@@ -75,6 +79,9 @@ class SessionSettings(BaseModel):
     scale: str = "Major"
     provider: str
     model: str
+    variation_count: int = Field(
+        default=DEFAULT_VARIATIONS, ge=MIN_VARIATIONS, le=MAX_VARIATIONS, strict=True
+    )
     requested_temperature: float | None = Field(default=0.7, ge=0, le=2)
     effective_temperature: float | None = Field(default=0.7, ge=0, le=2)
     extended_thinking: bool = False
@@ -192,8 +199,10 @@ class BatchRecord(BaseModel):
     @field_validator("generation_ids")
     @classmethod
     def _ids(cls, value: list[str]) -> list[str]:
-        if len(value) not in {0, 4}:
-            raise ValueError("generation_ids must be empty or contain four items")
+        if value and not MIN_VARIATIONS <= len(value) <= MAX_VARIATIONS:
+            raise ValueError(
+                f"generation_ids must be empty or contain {MIN_VARIATIONS} to {MAX_VARIATIONS} items"
+            )
         value = [item.strip() for item in value]
         if any(not item for item in value) or len(set(value)) != len(value):
             raise ValueError("generation_ids must be nonblank and unique")
@@ -251,7 +260,9 @@ class VariantSlot(BaseModel):
     favorite: bool = False
     started_at: datetime | None = None
     finished_at: datetime | None = None
-    SLOT_IDS: ClassVar[tuple[str, ...]] = ("01", "02", "03", "04")
+    SLOT_IDS: ClassVar[tuple[str, ...]] = tuple(
+        f"{i:02d}" for i in range(1, MAX_VARIATIONS + 1)
+    )
 
     @field_validator("slot_id")
     @classmethod
@@ -326,8 +337,11 @@ class SessionManifest(BaseModel):
     def _manifest(self) -> SessionManifest:
         if self.schema_version != self.SCHEMA_VERSION:
             raise ValueError("unsupported manifest schema")
-        if [s.slot_id for s in self.slots] != list(VariantSlot.SLOT_IDS):
-            raise ValueError("exactly four ordered slots required")
+        count = self.settings.variation_count
+        if tuple(s.slot_id for s in self.slots) != VariantSlot.SLOT_IDS[:count]:
+            raise ValueError(f"exactly {count} ordered slots required")
+        if self.batch.generation_ids and len(self.batch.generation_ids) != count:
+            raise ValueError("generation_ids must match the variation count")
         if self.updated_at < self.created_at:
             raise ValueError("updated_at precedes created_at")
         states = {s.state for s in self.slots}
@@ -383,7 +397,10 @@ class SessionManifest(BaseModel):
             updated_at=moment,
             settings=settings,
             batch=BatchRecord(core_version=core_version),
-            slots=[VariantSlot(slot_id=s) for s in VariantSlot.SLOT_IDS],
+            slots=[
+                VariantSlot(slot_id=s)
+                for s in VariantSlot.SLOT_IDS[: settings.variation_count]
+            ],
         )
 
     @property

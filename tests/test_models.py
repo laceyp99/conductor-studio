@@ -53,6 +53,32 @@ def test_create_has_one_empty_batch_and_exact_ordered_slots():
     assert "seed" not in value.model_dump_json()
 
 
+@pytest.mark.parametrize("count", [1, 9, 3.5, True, "4"])
+def test_variation_count_requires_an_integer_in_range(count):
+    with pytest.raises(ValidationError, match="variation_count"):
+        settings(variation_count=count)
+
+
+def test_published_manifest_without_count_defaults_to_four():
+    value = manifest()
+    publish(value)
+    data = value.model_dump()
+    del data["settings"]["variation_count"]
+    assert SessionManifest.model_validate(data) == value
+
+
+def test_manifest_requires_matching_slot_and_generation_counts():
+    value = manifest()
+    publish(value)
+    data = value.model_dump()
+    data["settings"]["variation_count"] = 3
+    with pytest.raises(ValidationError, match="ordered slots"):
+        SessionManifest.model_validate(data)
+    data["slots"].pop()
+    with pytest.raises(ValidationError, match="generation_ids"):
+        SessionManifest.model_validate(data)
+
+
 def test_settings_are_immutable_and_controls_are_coherent():
     value = settings()
     with pytest.raises(ValidationError):
@@ -128,7 +154,7 @@ def test_round_trip_preserves_accounting_and_optional_media():
 
 
 def test_batch_accounting_and_identifiers_are_validated():
-    with pytest.raises(ValidationError, match="four"):
+    with pytest.raises(ValidationError, match="generation_ids"):
         BatchRecord(core_version="0.5.3", generation_ids=["one"])
     with pytest.raises(ValidationError, match="total_tokens"):
         BatchRecord(

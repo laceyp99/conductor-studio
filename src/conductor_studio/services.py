@@ -1,4 +1,4 @@
-"""Orchestration for one atomic four-variation Core batch."""
+"""Orchestration for one atomic Core batch."""
 
 from __future__ import annotations
 
@@ -169,7 +169,7 @@ class StudioService:
             }
             stage = SlotState.PROCESSING_MIDI if item_progress else SlotState.GENERATING
             message = (
-                f"Processing MIDI {event.index + 1} of 4"
+                f"Processing MIDI {event.index + 1} of {current.settings.variation_count}"
                 if item_progress
                 else "Generating variations"
             )
@@ -367,8 +367,9 @@ class StudioService:
     def _generate(self, session_id, adapter):
         """Run the one provider batch; return the published result or None."""
         try:
+            manifest = self.store.load(session_id)
             outcome = adapter.generate_batch(
-                self.store.load(session_id),
+                manifest,
                 lambda event: self._progress(session_id, event),
             )
             if isinstance(outcome, AdapterFailure):
@@ -376,7 +377,7 @@ class StudioService:
                 return None
             if (
                 not isinstance(outcome, NormalizedBatchResult)
-                or len(outcome.items) != 4
+                or len(outcome.items) != manifest.settings.variation_count
             ):
                 self._failure(
                     session_id,

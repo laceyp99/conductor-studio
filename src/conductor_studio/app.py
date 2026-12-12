@@ -10,6 +10,9 @@ from typing import Any
 
 from .catalog import DEFAULT_PROVIDER, OllamaReadiness
 from .models import (
+    DEFAULT_VARIATIONS,
+    MAX_VARIATIONS,
+    MIN_VARIATIONS,
     MidiState,
     SessionManifest,
     SessionSettings,
@@ -80,7 +83,7 @@ class CardView:
 @dataclass(frozen=True)
 class AppView:
     session_id: str | None
-    cards: tuple[CardView, CardView, CardView, CardView]
+    cards: tuple[CardView, ...]
     generate_enabled: bool = True
     notice: str = ""
     accounting: str = "Cost unavailable"
@@ -154,8 +157,11 @@ def _empty_card(slot_id: str) -> CardView:
 def _blank_view(enabled: bool, notice: str = "") -> AppView:
     """Results with no session, used when the displayed session is gone."""
     return AppView(
-        None, tuple(_empty_card(s) for s in VariantSlot.SLOT_IDS), enabled, notice
-    )  # type: ignore[arg-type]
+        None,
+        tuple(_empty_card(s) for s in VariantSlot.SLOT_IDS[:DEFAULT_VARIATIONS]),
+        enabled,
+        notice,
+    )
 
 
 def _slot_metadata(manifest: SessionManifest) -> str:
@@ -300,7 +306,7 @@ def _view_for_manifest(
         notice,
         _accounting(manifest),
         manifest.batch.failure.message if manifest.batch.failure else "",
-    )  # type: ignore[arg-type]
+    )
 
 
 def _slot_paths(
@@ -379,6 +385,7 @@ class StudioController:
         thinking: bool,
         effort: str | None,
         context_window: Any = None,
+        variation_count: int = DEFAULT_VARIATIONS,
     ) -> SessionSettings:
         capability = self.catalog.lookup(provider, model)
         if not capability.available:
@@ -393,6 +400,7 @@ class StudioController:
         )
         return SessionSettings(
             prompt=prompt,
+            variation_count=variation_count,
             key=key,
             scale=scale,
             provider=provider,
@@ -434,6 +442,7 @@ class StudioController:
         thinking: bool,
         effort: str | None,
         context_window: Any = None,
+        variation_count: int = DEFAULT_VARIATIONS,
     ) -> Iterator[AppView]:
         if error := self.validate_prompt(prompt):
             yield _blank_view(True, error)
@@ -457,6 +466,7 @@ class StudioController:
                     thinking,
                     effort,
                     context_window,
+                    variation_count,
                 )
             )
             yield from self._stream_session(manifest.session_id, manifest)
@@ -769,7 +779,10 @@ def _piano_roll_value(figure: Any) -> Any:
 
 def _view_values(view: AppView) -> list[Any]:
     values: list[Any] = []
-    for card in view.cards:
+    # Gradio requires fixed outputs. Clear unused players when a smaller batch opens.
+    for index, slot_id in enumerate(VariantSlot.SLOT_IDS):
+        visible = index < len(view.cards)
+        card = view.cards[index] if visible else _empty_card(slot_id)
         values.extend(
             [
                 f"### {card.title} · {card.status}",
@@ -778,7 +791,7 @@ def _view_values(view: AppView) -> list[Any]:
                     visible=card.status != "Ready" and card.progress != card.status,
                 ),
                 _update(card.warning, visible=bool(card.warning)),
-                _piano_roll_value(card.piano_roll),
+                _piano_roll_value(card.piano_roll) if visible else None,
                 card.audio_path,
                 _update(card.midi_path, visible=bool(card.midi_path)),
                 _update(
@@ -790,6 +803,7 @@ def _view_values(view: AppView) -> list[Any]:
                     visible=card.audio_retry_visible,
                     interactive=view.generate_enabled,
                 ),
+                _update(visible=visible),
             ]
         )
     return [
@@ -864,7 +878,12 @@ def _control_values(view: ControlView) -> tuple[Any, ...]:
 
 
 def _build_card(gr: Any, slot_id: str) -> dict[str, Any]:
-    with gr.Column(elem_classes=["variant-card"], key=f"card-{slot_id}", min_width=0):
+    with gr.Column(
+        elem_classes=["variant-card"],
+        key=f"card-{slot_id}",
+        min_width=0,
+        visible=int(slot_id) <= DEFAULT_VARIATIONS,
+    ) as column:
         status = gr.Markdown(f"### Variant {int(slot_id)} · Waiting")
         progress = gr.Markdown("Queued")
         warning = gr.Markdown(visible=False)
@@ -898,6 +917,7 @@ def _build_card(gr: Any, slot_id: str) -> dict[str, Any]:
                 gr.Button("Retry audio", size="sm", visible=False),
             )
     return {
+        "column": column,
         "status": status,
         "progress": progress,
         "warning": warning,
@@ -999,9 +1019,7 @@ def create_app(
 
     with gr.Blocks(title="Conductor Studio", analytics_enabled=False) as app:
         with gr.Column(elem_id="studio-shell"):
-            gr.Markdown(
-                "# Conductor Studio\n### Four ideas. One prompt. Pick the one that moves."
-            )
+            gr.Markdown("# Conductor Studio\n### One prompt. Pick the one that moves.")
             active_session = gr.State(None)
             favorite_selection = gr.State(None)
             favorite_order = gr.State(())
@@ -1042,6 +1060,14 @@ def create_app(
                                 label="Description",
                                 lines=1,
                                 placeholder="A warm four-bar synth motif...",
+                            )
+                            variation_count = gr.Slider(
+                                MIN_VARIATIONS,
+                                MAX_VARIATIONS,
+                                value=DEFAULT_VARIATIONS,
+                                step=1,
+                                precision=0,
+                                label="Variations",
                             )
                         with gr.Column(scale=1, elem_id="model-controls"):
                             gr.Markdown("## Generation Parameters")
@@ -1209,6 +1235,7 @@ def create_app(
                 "midi",
                 "favorite",
                 "audio_retry",
+                "column",
             )
         ]
         app_outputs = [
@@ -1236,6 +1263,7 @@ def create_app(
             thinking,
             effort,
             context_window,
+            variation_count,
         ]
         generate_event_handle = generate.click(
             generate_event,
