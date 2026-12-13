@@ -422,12 +422,17 @@ class StudioController:
         yield self._view(initial, enabled=False)
         shown = initial
         while self.service.active_session_id == session_id:
-            for event in self.service.events(session_id, timeout=0.25):
-                # Each save emits one event per slot carrying the same
-                # manifest, so render each distinct manifest once.
-                if event.manifest != shown:
-                    shown = event.manifest
-                    yield self._view(shown, enabled=False)
+            event = next(self.service.events(session_id, timeout=0.25), None)
+            if event is None:
+                continue
+            # Each event contains the full session. Skip snapshots that became
+            # stale while Gradio was rendering the previous set of cards.
+            latest = event.manifest
+            for pending in self.service.events(session_id, timeout=0):
+                latest = pending.manifest
+            if latest != shown:
+                shown = latest
+                yield self._view(shown, enabled=False)
         yield self._view(self.service.wait(session_id), enabled=True)
 
     def generate(

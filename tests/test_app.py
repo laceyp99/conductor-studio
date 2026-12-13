@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -1299,18 +1300,23 @@ def test_accounting_is_session_level_and_omits_unavailable_fields():
     assert view.batch_error == ""
 
 
-def test_stream_renders_each_distinct_manifest_once():
+def test_stream_skips_superseded_snapshots_and_finishes_with_saved_session():
     manifest = _retry_manifest()
     changed = manifest.model_copy(deep=True)
     changed.title = "Changed"
     service = _RetryService(manifest)
     service.active_session_id = manifest.session_id
 
+    stale = manifest.model_copy(update={"title": "Superseded"})
+    queued = deque(
+        SimpleNamespace(manifest=saved.model_copy(deep=True))
+        for saved in (manifest, stale, changed)
+        for _slot in saved.slots
+    )
+
     def events(session_id, *, timeout=None):
-        # Mirrors StudioService._emit: one event per slot for every save.
-        for saved in (manifest, changed):
-            for _slot in range(4):
-                yield SimpleNamespace(manifest=saved.model_copy(deep=True))
+        while queued:
+            yield queued.popleft()
         service.active_session_id = None
 
     service.events = events
