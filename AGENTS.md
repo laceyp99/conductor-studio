@@ -42,7 +42,8 @@
 
 ## Domain and persistence
 
-- Every session has exactly four slots and immutable generation settings.
+- Every session has one slot per requested variation (2 to 8, default 4) and
+  immutable generation settings.
 - Serialize manifest mutations and use atomic replacement with a validated
   backup.
 - Do not automatically retry interrupted or failed provider calls.

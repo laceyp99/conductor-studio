@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -51,6 +52,42 @@ def test_create_has_one_empty_batch_and_exact_ordered_slots():
     assert value.batch == BatchRecord(core_version="0.5.3")
     assert [s.slot_id for s in value.slots] == ["01", "02", "03", "04"]
     assert "seed" not in value.model_dump_json()
+
+
+@pytest.mark.parametrize("count", [1, 9, 3.5, True, "4"])
+def test_variation_count_requires_an_integer_in_range(count):
+    with pytest.raises(ValidationError, match="variation_count"):
+        settings(variation_count=count)
+
+
+def test_published_manifest_without_count_defaults_to_four():
+    value = manifest()
+    publish(value)
+    data = value.model_dump()
+    del data["settings"]["variation_count"]
+    restored = SessionManifest.model_validate(data)
+    assert restored == value
+    restored.slots[1].favorite = True
+    saved = json.loads(restored.json_bytes())
+    assert "variation_count" not in saved["settings"]
+    assert saved["slots"][1]["favorite"] is True
+
+
+def test_nondefault_count_survives_a_manifest_save():
+    value = SessionManifest.create(settings(variation_count=8), core_version="test")
+    assert SessionManifest.from_json_bytes(value.json_bytes()) == value
+
+
+def test_manifest_requires_matching_slot_and_generation_counts():
+    value = manifest()
+    publish(value)
+    data = value.model_dump()
+    data["settings"]["variation_count"] = 3
+    with pytest.raises(ValidationError, match="ordered slots"):
+        SessionManifest.model_validate(data)
+    data["slots"].pop()
+    with pytest.raises(ValidationError, match="generation_ids"):
+        SessionManifest.model_validate(data)
 
 
 def test_settings_are_immutable_and_controls_are_coherent():
@@ -128,7 +165,7 @@ def test_round_trip_preserves_accounting_and_optional_media():
 
 
 def test_batch_accounting_and_identifiers_are_validated():
-    with pytest.raises(ValidationError, match="four"):
+    with pytest.raises(ValidationError, match="generation_ids"):
         BatchRecord(core_version="0.5.3", generation_ids=["one"])
     with pytest.raises(ValidationError, match="total_tokens"):
         BatchRecord(

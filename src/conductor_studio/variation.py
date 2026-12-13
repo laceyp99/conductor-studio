@@ -1,4 +1,4 @@
-"""Construction policy for one immutable four-item batch manifest."""
+"""Construction policy for one batch manifest."""
 
 from .models import SessionManifest, SessionSettings, VariantSlot
 

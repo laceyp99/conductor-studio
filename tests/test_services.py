@@ -29,8 +29,10 @@ from conductor_studio.services import (
 from conductor_studio.storage import ContainmentError, SessionStore
 
 
-def settings():
-    return SessionSettings(prompt="steady pulse", provider="OpenAI", model="test-model")
+def settings(**changes):
+    return SessionSettings(
+        prompt="steady pulse", provider="OpenAI", model="test-model", **changes
+    )
 
 
 def test_favorite_write_is_blocked_during_background_work(tmp_path):
@@ -63,7 +65,7 @@ class FakeAdapter:
         if self.outcome:
             return self.outcome
         items = []
-        for i in range(4):
+        for i in range(manifest.settings.variation_count):
             midi = self.root / "core" / "generations" / f"gen-{i}" / "loop.mid"
             midi.parent.mkdir(parents=True, exist_ok=True)
             midi.write_bytes(b"MThd")
@@ -131,17 +133,23 @@ def test_one_call_queued_first_and_atomic_publication(tmp_path):
     )
 
 
-def test_progress_and_publication_never_show_partial_slot_states(tmp_path):
+@pytest.mark.parametrize("count", [2, 8])
+def test_progress_and_publication_never_show_partial_slot_states(tmp_path, count):
     service, _ = make_service(tmp_path)
     events = []
-    created = service.create_session(settings(), on_event=events.append)
-    service.wait(created.session_id)
+    created = service.create_session(
+        settings(variation_count=count), on_event=events.append
+    )
+    result = service.wait(created.session_id)
+    assert result.batch.generation_ids == [f"gen-{i}" for i in range(count)]
+    assert all(slot.audio.state is AudioState.READY for slot in result.slots)
     assert events
     assert all(len({s.state for s in e.manifest.slots}) == 1 for e in events)
     processing = [e for e in events if e.state is SlotState.PROCESSING_MIDI]
     assert processing
     assert all(
-        event.progress.message == "Processing MIDI 2 of 4" for event in processing
+        event.progress.message == f"Processing MIDI 2 of {count}"
+        for event in processing
     )
 
 

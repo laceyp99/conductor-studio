@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "conductor-studio"
 version = "0.1.0"
-description = "A local-first four-variant comparison studio for Conductor Core"
+description = "A local-first loop variation comparison studio for Conductor Core"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

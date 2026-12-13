@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -119,7 +120,9 @@ class _Catalog:
         return ()
 
 
-def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path: Path):
+def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
+    tmp_path: Path,
+):
     import gradio as gr
 
     class Service:
@@ -153,13 +156,22 @@ def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path
         if component.get("type") == "button"
     ]
 
-    assert len(cards) == 4
+    assert len(cards) == 8
+    assert [card["props"]["visible"] for card in cards] == [True] * 4 + [False] * 4
+    variations = next(
+        c for c in config["components"] if c["props"].get("label") == "Variations"
+    )
+    assert variations["type"] == "slider"
+    assert [
+        variations["props"][k] for k in ("minimum", "maximum", "step", "value")
+    ] == [2, 8, 1, 4]
     assert all(component["props"]["min_width"] == 0 for component in cards)
     assert "grid-template-columns: repeat(2" in _CSS
     assert {
         "Description",
         "Provider",
         "Model",
+        "Variations",
         "Temperature",
         "Extended thinking",
         "Reasoning effort",
@@ -210,8 +222,8 @@ def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path
         slider["props"]["value"],
     ) == (0.0, 1.0, 0.1, 0.7)
     assert "Retry" not in button_values
-    # Four cards plus the selected favorite.
-    assert button_values.count("Retry audio") == 5
+    # All cards plus the selected favorite.
+    assert button_values.count("Retry audio") == len(cards) + 1
     assert "Generate Variations" in button_values
     generate = next(
         component
@@ -230,14 +242,15 @@ def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path
             for dependency in config["dependencies"]
             if target in map(tuple, dependency["targets"])
         ]
+        assert variations["id"] in handler["inputs"]
         assert handler["show_progress"] == "full"
         assert handler["show_progress_on"] == [variant_grid["id"]]
     audio_players = [
         component for component in config["components"] if component["type"] == "audio"
     ]
-    assert len(audio_players) == 5
+    assert len(audio_players) == len(cards) + 1
     assert {player["props"]["elem_id"] for player in audio_players} == {
-        *(f"variant-audio-{slot}" for slot in ("01", "02", "03", "04")),
+        *(f"variant-audio-{slot:02d}" for slot in range(1, 9)),
         "favorite-audio",
     }
     for player in audio_players:
@@ -295,7 +308,12 @@ def test_create_app_has_batch_controls_four_cards_and_no_provider_retry(tmp_path
         component_by_elem_id["loop-controls"],
         component_by_elem_id["model-controls"],
     ]
-    assert column_labels("loop-controls") == ["Key", "Scale", "Description"]
+    assert column_labels("loop-controls") == [
+        "Key",
+        "Scale",
+        "Description",
+        "Variations",
+    ]
     assert column_labels("model-controls") == [
         "Provider",
         "Model",
@@ -374,9 +392,30 @@ def test_create_app_opens_on_the_newest_google_model(tmp_path: Path):
     assert (values["Provider"], values["Model"]) == ("Google", "gemini-new")
 
 
-def test_view_values_has_fixed_batch_output_shape():
-    view = AppView(None, tuple(_empty_card(slot) for slot in ("01", "02", "03", "04")))
-    assert len(_view_values(view)) == 38
+@pytest.mark.parametrize("count", [2, 5, 8])
+def test_session_controls_visible_cards_and_clears_unused_media(count):
+    controller = StudioController(object(), _ControlCatalog(), object())
+    settings = controller._settings(
+        "motif",
+        "C",
+        "Major",
+        "OpenAI",
+        "temp-a",
+        0.7,
+        0.7,
+        False,
+        None,
+        variation_count=count,
+    )
+    manifest = create_manifest(settings, core_version="test")
+    values = _view_values(_view_for_manifest(manifest))
+    assert len(values) == 8 * 9 + 6
+    assert [update["visible"] for update in values[8:-6:9]] == [True] * count + [
+        False
+    ] * (8 - count)
+    for offset in range(count * 9, 8 * 9, 9):
+        assert values[offset + 4] is None
+        assert values[offset + 5]["visible"] is False
 
 
 def test_card_updates_condense_ready_status_and_preserve_progress_and_warnings():
@@ -397,10 +436,10 @@ def test_card_updates_condense_ready_status_and_preserve_progress_and_warnings()
     assert values[1]["visible"] is False
     assert values[2]["visible"] is True
     assert values[2]["value"] == cards[0].warning
-    assert values[9]["visible"] is True
-    assert values[9]["value"] == "Writing MIDI · 50%"
-    assert values[32]["value"] == cards[0].metadata
-    assert values[32]["visible"] is True
+    assert values[10]["visible"] is True
+    assert values[10]["value"] == "Writing MIDI · 50%"
+    assert values[-6]["value"] == cards[0].metadata
+    assert values[-6]["visible"] is True
 
 
 class _RetryService:
@@ -455,7 +494,7 @@ def test_audio_retry_callback_streams_its_own_slot_without_generation():
         assert inspect.isgeneratorfunction(callback)
         updates = list(callback(manifest.session_id))
         assert len(updates) == 2
-        assert all(len(update) == 39 for update in updates)
+        assert all(len(update) == 8 * 9 + 7 for update in updates)
         assert all(update[-1] == f"{manifest.session_id}|{slot}" for update in updates)
     assert service.retries == [
         (manifest.session_id, s) for s in ("01", "02", "03", "04")
@@ -1261,18 +1300,23 @@ def test_accounting_is_session_level_and_omits_unavailable_fields():
     assert view.batch_error == ""
 
 
-def test_stream_renders_each_distinct_manifest_once():
+def test_stream_skips_superseded_snapshots_and_finishes_with_saved_session():
     manifest = _retry_manifest()
     changed = manifest.model_copy(deep=True)
     changed.title = "Changed"
     service = _RetryService(manifest)
     service.active_session_id = manifest.session_id
 
+    stale = manifest.model_copy(update={"title": "Superseded"})
+    queued = deque(
+        SimpleNamespace(manifest=saved.model_copy(deep=True))
+        for saved in (manifest, stale, changed)
+        for _slot in saved.slots
+    )
+
     def events(session_id, *, timeout=None):
-        # Mirrors StudioService._emit: one event per slot for every save.
-        for saved in (manifest, changed):
-            for _slot in range(4):
-                yield SimpleNamespace(manifest=saved.model_copy(deep=True))
+        while queued:
+            yield queued.popleft()
         service.active_session_id = None
 
     service.events = events

@@ -32,7 +32,7 @@ _SECRETS = (
 )
 # Core ValueError text for a model that answered without calling its tool.
 _MISSING_TOOL_CALL = "did not call"
-# Core ValueError text for a model reply that cannot become four variations.
+# Core ValueError text for a model reply that cannot become a valid batch.
 _MODEL_OUTPUT_ERRORS = ("did not include", "wrong_count")
 # Logged diagnostics must not expose local paths. Quoted text holding a path
 # separator covers subprocess arguments and other quoted paths; slashes inside
@@ -176,7 +176,7 @@ def _failure(error: BaseException) -> AdapterFailure:
     if isinstance(error, conductor_core.ProviderContextLengthError):
         category, message = (
             ErrorCategory.PROVIDER,
-            "The model ran out of context before finishing all four variations. "
+            "The model ran out of context before finishing all variations. "
             "Lower or turn off thinking, choose a model with a larger context, "
             "or set a larger Ollama context window.",
         )
@@ -203,7 +203,7 @@ def _failure(error: BaseException) -> AdapterFailure:
     ):
         category, message = (
             ErrorCategory.VALIDATION,
-            "The model's response did not contain four valid variations. "
+            "The model's response did not contain the requested number of valid variations. "
             "Generating again may succeed.",
         )
     elif isinstance(error, TypeError):
@@ -292,7 +292,7 @@ class CoreAdapter:
             "scale": settings.scale,
             "description": settings.prompt,
             "model": settings.model,
-            "count": 4,
+            "count": settings.variation_count,
             "use_thinking": settings.extended_thinking,
             "effort": settings.effort,
             "render_audio": False,
@@ -304,7 +304,7 @@ class CoreAdapter:
         return conductor_core.VariationGenerationRequest(**kwargs)
 
     @staticmethod
-    def normalize_progress(event: Any) -> NormalizedBatchProgress:
+    def normalize_progress(event: Any, count: int) -> NormalizedBatchProgress:
         batch_id = getattr(event, "batch_id", None)
         index = getattr(event, "variation_index", None)
         status = getattr(event, "status", None)
@@ -312,7 +312,7 @@ class CoreAdapter:
             not isinstance(batch_id, str) or not batch_id.strip()
         ):
             raise ValueError("invalid batch progress ID")
-        if index is not None and (type(index) is not int or index not in range(4)):
+        if index is not None and (type(index) is not int or index not in range(count)):
             raise ValueError("invalid batch progress index")
         if status not in {None, "started", "persisting", "complete", "failed"}:
             raise ValueError("invalid batch progress status")
@@ -343,7 +343,7 @@ class CoreAdapter:
             raise ValueError(f"Core returned a missing {kind} file")
         return relative.as_posix()
 
-    def normalize_result(self, result: Any) -> NormalizedBatchResult:
+    def normalize_result(self, result: Any, count: int) -> NormalizedBatchResult:
         if getattr(result, "status", None) != "complete":
             diagnostic = getattr(result, "diagnostic", None)
             raise ValueError(
@@ -352,12 +352,12 @@ class CoreAdapter:
                 f"{getattr(diagnostic, 'message', None)}"
             )
         metadata, items = result.metadata, tuple(result.items)
-        if metadata.requested_count != 4 or metadata.received_count != 4:
+        if metadata.requested_count != count or metadata.received_count != count:
             raise ValueError("Core returned the wrong variation count")
-        if len(items) != 4 or tuple(item.index for item in items) != (0, 1, 2, 3):
+        if tuple(item.index for item in items) != tuple(range(count)):
             raise ValueError("Core returned invalid variation indexes")
         ids = tuple(_safe(item.generation.id, 200) for item in items)
-        if any(not value for value in ids) or len(set(ids)) != 4:
+        if any(not value for value in ids) or len(set(ids)) != count:
             raise ValueError("Core returned invalid generation IDs")
         batch_id = _safe(metadata.batch_id, 200)
         if not batch_id:
@@ -381,9 +381,11 @@ class CoreAdapter:
         manifest: SessionManifest,
         progress_callback: ProgressCallback | None = None,
     ) -> BatchOutcome:
+        count = manifest.settings.variation_count
+
         def forward(event: Any) -> None:
             if progress_callback:
-                progress_callback(self.normalize_progress(event))
+                progress_callback(self.normalize_progress(event, count))
 
         result = None
         try:
@@ -391,7 +393,7 @@ class CoreAdapter:
             result = engine.generate_variations(
                 self.build_request(manifest), progress_callback=forward
             )
-            return self.normalize_result(result)
+            return self.normalize_result(result, count)
         except Exception as error:
             # A rejected result still came from a charged request; keep its usage.
             outcome = replace(_failure(error), **_accounting(result))

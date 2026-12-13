@@ -14,6 +14,7 @@ from conductor_studio.app import (
 )
 from conductor_studio.credentials import CredentialStore
 from conductor_studio.models import (
+    MAX_VARIATIONS,
     AudioInfo,
     AudioState,
     ErrorCategory,
@@ -26,6 +27,9 @@ from conductor_studio.models import (
 from conductor_studio.piano_roll import empty_piano_roll
 from conductor_studio.services import ActiveSessionError, StudioService
 from conductor_studio.storage import SessionStore, StorageError
+
+CARD_OUTPUTS = MAX_VARIATIONS * 9
+APP_OUTPUTS = CARD_OUTPUTS + 6
 
 
 def saved_session(store, day, favorite_slots=("01", "03")):
@@ -147,7 +151,7 @@ def test_no_session_and_blank_prompt_cannot_enable_favorites(favorites):
     assert view.session_id is None
     assert view.generate_enabled
     assert all(
-        _view_values(view)[index * 8 + 6]["interactive"] is False for index in range(4)
+        _view_values(view)[index * 9 + 6]["interactive"] is False for index in range(4)
     )
     rejected = controller.toggle_favorite(None, "01")
     assert rejected.notice
@@ -163,7 +167,7 @@ def test_startup_failure_cannot_enable_favorites(favorites):
     assert view.session_id is None
     assert view.notice
     assert all(
-        _view_values(view)[index * 8 + 6]["interactive"] is False for index in range(4)
+        _view_values(view)[index * 9 + 6]["interactive"] is False for index in range(4)
     )
 
 
@@ -272,14 +276,14 @@ def test_source_callback_loads_history_and_handles_deleted_source(favorites):
     view = controller.favorites_view(identity(newer, "03"))
     order = tuple(value for _, value in view.choices)
     result = callback(app, "open_source_event")(view.selection, order, view.selection)
-    assert result[33] == newer.session_id
-    assert result[38]["value"] == newer.session_id
-    assert result[39].selected == "history"
-    assert result[40]["visible"] is True
+    assert result[CARD_OUTPUTS + 1] == newer.session_id
+    assert result[APP_OUTPUTS]["value"] == newer.session_id
+    assert result[APP_OUTPUTS + 1].selected == "history"
+    assert result[APP_OUTPUTS + 2]["visible"] is True
     controller.delete_session(newer.session_id)
     stale = callback(app, "open_source_event")(view.selection, order, view.selection)
-    assert "unavailable" in stale[51]
-    assert newer.session_id not in stale[42]
+    assert "unavailable" in stale[APP_OUTPUTS + 13]
+    assert newer.session_id not in stale[APP_OUTPUTS + 4]
 
 
 def test_stale_sidebar_click_reconciles_visible_selection(favorites):
@@ -356,12 +360,12 @@ def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(favor
     assert "finish loading" in result[10]
     assert all(value == {"__type__": "update"} for value in result[13:])
     source = callback(app, "open_source_event")(selected, order, chosen)
-    assert all(value == {"__type__": "update"} for value in source[:41])
-    assert "finish loading" in source[51]
+    assert all(value == {"__type__": "update"} for value in source[: APP_OUTPUTS + 3])
+    assert "finish loading" in source[APP_OUTPUTS + 13]
     # Once the latest choice settles, actions operate on that exact loop.
     settled = callback(app, "select_favorite")(chosen, order)
     source = callback(app, "open_source_event")(settled[1], settled[2], chosen)
-    assert source[33] == older.session_id
+    assert source[CARD_OUTPUTS + 1] == older.session_id
     callback(app, "unfavorite_event")(
         settled[1], settled[2], newer.session_id, newer.session_id, chosen
     )
@@ -585,14 +589,14 @@ def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(favo
         if getattr(app.fns[dep["id"]].fn, "__name__", None)
         in {"refresh_library", "refresh_after_audio_retry"}
     ]
-    assert len(refreshes) == 6  # generation button/submit and all four audio retries
+    assert len(refreshes) == MAX_VARIATIONS + 2  # retries, generate button and submit
     assert all(dep["trigger_after"] is not None for dep in refreshes)
     retry_dependencies = [
         dep
         for dep in config["dependencies"]
         if getattr(app.fns[dep["id"]].fn, "__name__", None) == "retry"
     ]
-    assert len(retry_dependencies) == 4
+    assert len(retry_dependencies) == MAX_VARIATIONS
     for retry in retry_dependencies:
         refresh = next(dep for dep in refreshes if dep["trigger_after"] == retry["id"])
         assert sidebar["id"] in refresh["outputs"]
@@ -638,7 +642,9 @@ def test_deleting_the_displayed_session_clears_results_and_artifacts(favorites):
     delete = callback(app, "delete_event")
     results = delete(newer.session_id, newer.session_id, None, ())[15:]
 
-    assert results[33] is None  # active_session no longer names the deleted session
+    assert (
+        results[CARD_OUTPUTS + 1] is None
+    )  # active_session no longer names the deleted session
     assert results[3] == empty_piano_roll()  # piano roll shows the blank grid
     assert results[4] is None  # audio player unloads, stopping playback
     assert results[5]["value"] is None
@@ -671,7 +677,7 @@ def test_stale_delete_reconciles_only_the_deleted_display(favorites, display_del
     assert values[14] == "This session was already deleted or is missing."
     results = values[15:]
     if display_deleted:
-        assert results[33] is None
+        assert results[CARD_OUTPUTS + 1] is None
         assert results[3] == empty_piano_roll()
         assert results[4] is None
         assert results[5]["value"] is None
@@ -704,7 +710,7 @@ def test_failed_delete_keeps_selection_and_shows_retry_banner(favorites, monkeyp
     retried = delete(newer.session_id, newer.session_id, None, ())
     assert retried[0]["value"] is None
     assert retried[14] == ""
-    assert retried[15:][33] is None
+    assert retried[15:][CARD_OUTPUTS + 1] is None
     assert not store.session_dir(newer.session_id).exists()
 
 
@@ -786,7 +792,7 @@ def test_piano_roll_components_are_interactive_plots(favorites):
         for component in config["components"]
         if "piano-roll" in component["props"].get("elem_classes", [])
     ]
-    assert len(rolls) == 5
+    assert len(rolls) == MAX_VARIATIONS + 1
     assert all(component["type"] == "plot" for component in rolls)
     assert all(component["props"]["show_label"] is False for component in rolls)
     # A figure at page load makes Gradio load Plotly before the first variant.
