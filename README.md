@@ -178,6 +178,10 @@ The filesystem under `~/.conductor/studio/` is authoritative:
 serialized, and atomically replaced; the preceding valid manifest is retained
 as `session.previous.json`.
 
+Four-variation sessions keep the original file format. Older versions of
+Studio cannot open sessions with other counts. Back up the Studio folder
+before downgrading.
+
 Core keeps the provider conversation for each batch in
 `core/generations/variations/batch_<id>.json`: the system prompt, your prompt,
 the model's reasoning when the provider returns it, and its output. These

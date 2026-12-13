@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -64,7 +65,17 @@ def test_published_manifest_without_count_defaults_to_four():
     publish(value)
     data = value.model_dump()
     del data["settings"]["variation_count"]
-    assert SessionManifest.model_validate(data) == value
+    restored = SessionManifest.model_validate(data)
+    assert restored == value
+    restored.slots[1].favorite = True
+    saved = json.loads(restored.json_bytes())
+    assert "variation_count" not in saved["settings"]
+    assert saved["slots"][1]["favorite"] is True
+
+
+def test_nondefault_count_survives_a_manifest_save():
+    value = SessionManifest.create(settings(variation_count=8), core_version="test")
+    assert SessionManifest.from_json_bytes(value.json_bytes()) == value
 
 
 def test_manifest_requires_matching_slot_and_generation_counts():

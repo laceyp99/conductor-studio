@@ -429,7 +429,14 @@ class SessionManifest(BaseModel):
 
     def json_bytes(self):
         validated = type(self).model_validate(self.model_dump(mode="python"))
-        return (validated.model_dump_json(indent=2, exclude_none=False) + "\n").encode()
+        # Older readers reject unknown settings and may fall back to stale
+        # backups. Keep the original four-slot format when the count is implicit.
+        exclude = (
+            {"settings": {"variation_count"}}
+            if validated.settings.variation_count == DEFAULT_VARIATIONS
+            else None
+        )
+        return (validated.model_dump_json(indent=2, exclude=exclude) + "\n").encode()
 
     @classmethod
     def from_json_bytes(cls, value):
