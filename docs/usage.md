@@ -1,0 +1,61 @@
+# Usage guide
+
+## Generate a batch
+
+Under **Loop Parameters**, choose a key, scale, description and **2 to 8**
+variations (default **4**). Under **Generation Parameters**, choose a provider
+and model. Select **Generate Variations** once.
+
+```mermaid
+flowchart LR
+    A[Save session settings] --> B[One Core batch request]
+    B --> C{All loops validated and saved?}
+    C -->|Yes| D[Show MIDI downloads]
+    C -->|No| E[Show one batch error]
+```
+
+Cards share progress. Downloads appear together, even if individual loops
+finish processing earlier. Cost and available token counts below the cards
+cover the whole batch.
+
+Each session keeps its original settings. Generating again creates a new
+session and may incur another charge. Studio has no seed control for
+reproducing a take.
+
+## Adjust model controls
+
+Core reports what each model supports. Switching models can change the controls.
+
+| Control | How to use it |
+| --- | --- |
+| **Reasoning effort** | Choose a level. Select **none** to turn thinking off when available. The lowest named effort can still use reasoning. |
+| **Extended thinking** | Switch thinking on or off for models that offer a toggle instead of levels. |
+| **Temperature** | Adjust randomness from 0 to 1 (default 0.7). If thinking locks the slider, turning it off restores your choice. |
+
+Models with mandatory thinking and no levels have no reasoning control.
+Models without temperature support hide the slider.
+
+### Ollama
+
+Studio discovers models on page load. After installing a model or switching
+hosts, use **Settings** > **Refresh models** to update the list and controls.
+Models that report no completion support are filtered out.
+
+In **Advanced Settings**, **Ollama Context Size** controls how many tokens
+the model can work with. **Ollama default** leaves this to the server or
+Modelfile. Larger presets use more memory and may exceed the model's limit.
+See [troubleshooting](development.md#troubleshooting) if a model fails to load.
+
+## Compare and revisit
+
+- **Piano roll**. Zoom or pan to compare timing. Hover over a note for pitch,
+  MIDI number, velocity, bar, beat and duration. The camera button saves the
+  current view. Older sessions may show a static image.
+- **History**. Choose a saved session and select **Open session** to revisit
+  all its variations without generating again.
+- **Favorites**. Star a saved loop on its card. Favorites lists loops by
+  newest session. Changing loops stops playback. Select **Open source session**
+  to compare a favorite with its siblings.
+
+A favorite points to the original session. [Download or back up the MIDI](audio-and-data.md#deletion)
+before deleting that session.

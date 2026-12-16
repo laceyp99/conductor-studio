@@ -16,4 +16,5 @@ jobs:
       - run: uv run --locked ruff format --check .
       - run: uv run --locked ruff check .
       - run: uv run --locked pytest -q
+      - run: uv run --locked --group docs mkdocs build
       - run: uv build

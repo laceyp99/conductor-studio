@@ -1,0 +1,59 @@
+site_name: Conductor Studio
+# Keep Material's per-origin repository cache separate from other local docs.
+dev_addr: 127.0.0.1:8003
+site_description: Documentation for Conductor Studio, a local app for comparing MIDI loop variations.
+repo_url: https://github.com/laceyp99/conductor-studio
+repo_name: laceyp99/conductor-studio
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/music-box-multiple
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - toc.follow
+    - content.code.copy
+    - content.tabs.link
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Follow system theme
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: orange
+      accent: brown
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: orange
+      accent: brown
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+
+markdown_extensions:
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Overview: index.md
+  - Getting started: getting-started.md
+  - Usage Guide: usage.md
+  - Audio & Data Management: audio-and-data.md
+  - Development & Troubleshooting: development.md
+
+strict: true

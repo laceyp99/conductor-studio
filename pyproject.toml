@@ -7,6 +7,8 @@ name = "conductor-studio"
 version = "0.1.0"
 description = "A local-first loop variation comparison studio for Conductor Core"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@45f5161ce4317bc63cbda65fa92c0176980b102a",
@@ -16,10 +18,19 @@ dependencies = [
     "pydantic>=2.11,<3",
 ]
 
+[project.urls]
+Repository = "https://github.com/laceyp99/conductor-studio"
+Documentation = "https://github.com/laceyp99/conductor-studio/tree/main/docs"
+Issues = "https://github.com/laceyp99/conductor-studio/issues"
+Changelog = "https://github.com/laceyp99/conductor-studio/blob/main/CHANGELOG.md"
+
 [project.scripts]
 conductor-studio = "conductor_studio.cli:main"
 
 [dependency-groups]
+docs = [
+    "mkdocs-material>=9.6,<10",
+]
 dev = [
     "pytest>=9,<10",
     "ruff>=0.16,<0.17",
