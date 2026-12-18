@@ -40,13 +40,16 @@ def _info():
                     thinking=True, efforts=["low"], off="disabled", fixed=1.0
                 )
             },
+            # OpenRouter models document no request limit.
+            "OpenRouter": {"vendor/model": _model(rpm=None)},
         }
     }
 
 
 def test_cloud_catalog_classifies_controls_only_from_capabilities() -> None:
     catalog = ModelCatalog(model_info_loader=_info)
-    assert catalog.providers() == ("OpenAI", "Google", "Anthropic")
+    assert catalog.providers() == ("OpenAI", "Google", "Anthropic", "OpenRouter")
+    assert catalog.lookup("OpenRouter", "vendor/model").rpm is None
     assert [item.model for item in catalog.models("OpenAI")] == ["gpt-5", "gpt-4.1"]
 
     assert catalog.lookup("OpenAI", "gpt-5").control_mode == "effort"
@@ -242,6 +245,7 @@ def test_ollama_timeout_must_be_positive_and_finite(timeout):
                 "OpenAI": {"bad": _model()},
                 "Google": {"g": _model()},
                 "Anthropic": {"a": {"extended_thinking": True}},
+                "OpenRouter": {"o": _model()},
             }
         },
         {
@@ -249,13 +253,15 @@ def test_ollama_timeout_must_be_positive_and_finite(timeout):
                 "OpenAI": {"o": _model()},
                 "Google": {"g": _model()},
                 "Anthropic": {"a": {**_model(thinking=True), "thinking_off": None}},
+                "OpenRouter": {"o": _model()},
             }
         },
         {
             "models": {
-                "OpenAI": {"bad": {**_model(), "rate_limits": {"RPM": 0}}},
+                "OpenAI": {"bad": _model(rpm=0)},
                 "Google": {"g": _model()},
                 "Anthropic": {"a": _model()},
+                "OpenRouter": {"o": _model()},
             }
         },
     ],

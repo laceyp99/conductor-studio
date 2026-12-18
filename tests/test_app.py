@@ -973,7 +973,7 @@ def test_saving_or_clearing_the_ollama_host_rediscovers_on_the_generation_host()
     assert provider["value"] == "OpenAI"
     assert calls[-1] == ("list", "http://host-a:11434")
     assert catalog.ollama_status().models == ("alpha",)
-    assert status == "Not configured: OpenAI, Anthropic, Gemini"
+    assert status == "Not configured: OpenAI, Anthropic, Gemini, OpenRouter"
     assert credentials.resolve("ollama") == "http://host-a:11434"
 
 
@@ -1068,14 +1068,16 @@ def test_settings_cards_save_keys_and_host_independently(tmp_path):
         assert credentials.resolve("openai") == "environment-key"
         keys = handler("Save keys in memory")
         saved = await app.process_api(
-            keys["id"], ["temporary-key", "", "", "OpenAI"], state=state
+            keys["id"], ["temporary-key", "", "", "router-key", "OpenAI"], state=state
         )
         assert credentials.resolve("openai") == "temporary-key"
+        assert credentials.resolve("openrouter") == "router-key"
         assert credentials.resolve("ollama") == "http://new-host:11434"
         assert calls == ["http://new-host:11434"]
         assert "Session override" in saved["data"][9]
         assert "temporary-key" not in str(saved["data"])
-        assert all(value["value"] == "" for value in saved["data"][10:13])
+        assert "router-key" not in str(saved["data"])
+        assert all(value["value"] == "" for value in saved["data"][10:14])
         reset = handler("Use default")
         await app.process_api(reset["id"], ["OpenAI"], state=state)
         assert credentials.resolve("ollama") is None

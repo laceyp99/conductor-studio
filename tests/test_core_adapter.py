@@ -9,10 +9,10 @@ from conductor_core import (
     ProviderContextLengthError,
     ProviderCredentials,
     ProviderRequestError,
+    ProviderResponseError,
     routing,
 )
 from conductor_core.models import Bar, Loop, Note, TimeInformation
-from pydantic import BaseModel, ValidationError
 
 from conductor_studio.core_adapter import (
     AdapterFailure,
@@ -276,27 +276,20 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
     assert "Ollama context window" in outcome.failure.message
 
 
-def _model_validation_error():
-    class Loop(BaseModel):
-        bars: int
-
-    try:
-        Loop.model_validate_json('{"bars": "many"}')
-    except ValidationError as error:
-        return error
-    raise AssertionError("expected a validation error")
-
-
 @pytest.mark.parametrize(
     ("error", "category", "message"),
     [
         (
-            ValueError("Model m did not call the build_MIDI_variations tool."),
+            ProviderResponseError(
+                "Anthropic", "model m did not call the build_MIDI_variations tool."
+            ),
             ErrorCategory.VALIDATION,
             "did not call the MIDI tool",
         ),
         (
-            _model_validation_error(),
+            ProviderResponseError(
+                "OpenAI", "model output is not a valid VariationCollection: ..."
+            ),
             ErrorCategory.VALIDATION,
             "did not contain the requested number of valid variations",
         ),
@@ -504,6 +497,7 @@ def test_request_sends_context_window_and_thinking_temperature(tmp_path):
     ollama_request = adapter.build_request(ollama)
     fixed_request = adapter.build_request(fixed)
     assert (ollama_request.ollama_num_ctx, ollama_request.temperature) == (8192, 0.4)
+    assert (ollama_request.provider, fixed_request.provider) == ("Ollama", "Anthropic")
     assert ollama_request.use_thinking is True
     assert fixed_request.ollama_num_ctx is None
     assert (fixed_request.effort, fixed_request.temperature) == ("high", 1.0)

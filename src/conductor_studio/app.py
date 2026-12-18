@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import DEFAULT_PROVIDER, OllamaReadiness
+from .credentials import SUPPORTED_PROVIDERS
 from .models import (
     DEFAULT_VARIATIONS,
     MAX_VARIATIONS,
@@ -636,7 +637,12 @@ class StudioController:
 
     def cloud_credentials_status(self) -> str:
         """Show credential sources without implying provider authentication."""
-        names = {"openai": "OpenAI", "anthropic": "Anthropic", "google": "Gemini"}
+        names = {
+            "openai": "OpenAI",
+            "anthropic": "Anthropic",
+            "google": "Gemini",
+            "openrouter": "OpenRouter",
+        }
         statuses = self.credentials.statuses()
         sources: dict[str, list[str]] = {}
         for provider, name in names.items():
@@ -646,12 +652,18 @@ class StudioController:
         )
 
     def save_credentials(
-        self, openai: str, anthropic: str, google: str, ollama: str
+        self,
+        openai: str,
+        anthropic: str,
+        google: str,
+        ollama: str,
+        openrouter: str = "",
     ) -> None:
         for provider, value in (
             ("openai", openai),
             ("anthropic", anthropic),
             ("google", google),
+            ("openrouter", openrouter),
             ("ollama", ollama),
         ):
             # Blank fields keep the current value; use Clear to remove overrides.
@@ -659,7 +671,7 @@ class StudioController:
                 self.credentials.set_override(provider, value)
 
     def clear_credentials(self) -> None:
-        for provider in ("openai", "anthropic", "google", "ollama"):
+        for provider in SUPPORTED_PROVIDERS:
             self.credentials.clear_override(provider)
 
     def clear_ollama_host(self) -> None:
@@ -1188,6 +1200,9 @@ def create_app(
                                 )
                                 google_secret = gr.Textbox(
                                     type="password", label="Gemini API key"
+                                )
+                                openrouter_secret = gr.Textbox(
+                                    type="password", label="OpenRouter API key"
                                 )
                                 save_credentials = gr.Button(
                                     "Save keys in memory", variant="primary"
@@ -1902,21 +1917,29 @@ def create_app(
             openai_secret,
             anthropic_secret,
             google_secret,
+            openrouter_secret,
             ollama_host,
         ]
         save_credentials.click(
-            lambda a, b, c, current: (
+            lambda a, b, c, d, current: (
                 *_credential_values(
                     controller,
-                    lambda: controller.save_credentials(a, b, c, ""),
+                    lambda: controller.save_credentials(a, b, c, "", d),
                     current,
                 ),
                 _update(""),
                 _update(""),
                 _update(""),
+                _update(""),
                 _skip(),
             ),
-            [openai_secret, anthropic_secret, google_secret, provider],
+            [
+                openai_secret,
+                anthropic_secret,
+                google_secret,
+                openrouter_secret,
+                provider,
+            ],
             credential_outputs,
             api_visibility="private",
         )
@@ -1942,6 +1965,7 @@ def create_app(
         clear_credentials.click(
             lambda current: (
                 *_credential_values(controller, controller.clear_credentials, current),
+                _update(""),
                 _update(""),
                 _update(""),
                 _update(""),

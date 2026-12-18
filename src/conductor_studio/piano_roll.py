@@ -1,9 +1,9 @@
 """Headless rendering of Conductor's four-bar loops.
 
-The renderer intentionally knows only the public shape of Core's ``Loop`` and
-``Loop_G`` models.  Accepting mappings as well as model instances keeps it
-usable with persisted ``model_dump`` payloads and avoids making the UI depend
-on Core's concrete Pydantic classes.
+Valid Core loops are expanded by Core, so chord tones and rolled attacks are
+drawn like individual notes. Anything Core rejects, such as Gemini-style
+number words, falls back to reading each bar's ``notes`` from the public shape
+of Core's models, as mappings or model instances.
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ import plotly.graph_objects as go
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
+
+from .core_adapter import expanded_loop_notes
 
 SIXTEENTHS_PER_BAR = 16
 BAR_COUNT = 4
@@ -161,41 +163,51 @@ def _bars(loop: Any) -> list[Any]:
     return result
 
 
-def _notes(loop: Any) -> tuple[_RenderedNote, ...]:
-    rendered: list[_RenderedNote] = []
+def _bar_notes(loop: Any) -> list[tuple[int, Any]]:
+    """Return ``(zero-based bar, note)`` pairs, chord tones included when valid."""
+    try:
+        return [(bar - 1, note) for bar, note in expanded_loop_notes(loop)]
+    except ValueError:
+        pass
+    pairs: list[tuple[int, Any]] = []
     for bar_index, bar in enumerate(_bars(loop)):
         if bar is None:
             continue
         notes = _field(bar, "notes", ())
-        if not isinstance(notes, Sequence) or isinstance(notes, (str, bytes)):
+        if isinstance(notes, Sequence) and not isinstance(notes, (str, bytes)):
+            pairs.extend((bar_index, note) for note in notes)
+    return pairs
+
+
+def _notes(loop: Any) -> tuple[_RenderedNote, ...]:
+    rendered: list[_RenderedNote] = []
+    for bar_index, note in _bar_notes(loop):
+        timing = _field(note, "time")
+        if timing is None:
             continue
-        for note in notes:
-            timing = _field(note, "time")
-            if timing is None:
-                continue
-            start = _integer(_field(timing, "start_beat"))
-            duration = _integer(_field(timing, "duration"))
-            midi = _pitch_to_midi(_field(note, "pitch"), _field(note, "octave"))
-            velocity = _integer(_field(note, "velocity"))
-            if start is None or duration is None or midi is None or velocity is None:
-                continue
-            if duration <= 0:
-                continue
-            velocity = max(1, min(127, velocity))
-            start_position = bar_index * SIXTEENTHS_PER_BAR + start - 1
-            end_position = start_position + duration
-            clipped_start = max(0, min(LOOP_SIXTEENTHS, start_position))
-            clipped_end = max(0, min(LOOP_SIXTEENTHS, end_position))
-            if clipped_end <= clipped_start:
-                continue
-            rendered.append(
-                _RenderedNote(
-                    start=clipped_start,
-                    end=clipped_end,
-                    midi=midi,
-                    velocity=velocity,
-                )
+        start = _integer(_field(timing, "start_beat"))
+        duration = _integer(_field(timing, "duration"))
+        midi = _pitch_to_midi(_field(note, "pitch"), _field(note, "octave"))
+        velocity = _integer(_field(note, "velocity"))
+        if start is None or duration is None or midi is None or velocity is None:
+            continue
+        if duration <= 0:
+            continue
+        velocity = max(1, min(127, velocity))
+        start_position = bar_index * SIXTEENTHS_PER_BAR + start - 1
+        end_position = start_position + duration
+        clipped_start = max(0, min(LOOP_SIXTEENTHS, start_position))
+        clipped_end = max(0, min(LOOP_SIXTEENTHS, end_position))
+        if clipped_end <= clipped_start:
+            continue
+        rendered.append(
+            _RenderedNote(
+                start=clipped_start,
+                end=clipped_end,
+                midi=midi,
+                velocity=velocity,
             )
+        )
     return tuple(rendered)
 
 

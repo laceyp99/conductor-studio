@@ -20,6 +20,7 @@ CREDENTIAL_ENV_VARS: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "google": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
     "ollama": "OLLAMA_API_HOST_ADDRESS",
 }
 ENVIRONMENT_VARIABLES = CREDENTIAL_ENV_VARS
@@ -29,6 +30,7 @@ _CORE_FIELDS = {
     "openai": "openai_api_key",
     "anthropic": "anthropic_api_key",
     "google": "google_api_key",
+    "openrouter": "openrouter_api_key",
     "ollama": "ollama_host",
 }
 
@@ -166,10 +168,7 @@ class CredentialStore:
                 provider: self.resolve(provider) for provider in SUPPORTED_PROVIDERS
             }
         return ProviderCredentials(
-            openai_api_key=values["openai"],
-            anthropic_api_key=values["anthropic"],
-            google_api_key=values["google"],
-            ollama_host=values["ollama"],
+            **{_CORE_FIELDS[provider]: value for provider, value in values.items()}
         )
 
     as_core_credentials = provider_credentials

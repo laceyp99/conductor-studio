@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@45f5161ce4317bc63cbda65fa92c0176980b102a",
+    "conductor-core[providers] @ git+https://github.com/laceyp99/conductor-core.git@7a0d7ad4ddd750b69c0ba7326cd3707bce70ab31",
     "gradio==6.26.0",
     "matplotlib>=3.9,<4",
     "plotly>=6,<7",
