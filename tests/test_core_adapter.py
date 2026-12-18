@@ -294,6 +294,16 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
             "did not contain the requested number of valid variations",
         ),
         (
+            ProviderResponseError(
+                "OpenRouter",
+                "did not include parsed VariationCollection content: the model "
+                "reached its output token limit before answering. Lower the "
+                "effort or turn thinking off",
+            ),
+            ErrorCategory.VALIDATION,
+            "Lower or turn off thinking",
+        ),
+        (
             TypeError("unexpected keyword argument 'betas'"),
             ErrorCategory.CORE,
             "Studio or Conductor Core hit an internal error",

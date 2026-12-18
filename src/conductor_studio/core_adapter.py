@@ -32,11 +32,17 @@ _SECRETS = (
 )
 # Core ProviderResponseError text for a model that answered without its tool.
 _MISSING_TOOL_CALL = "did not call"
+# Core ProviderResponseError text for a reply cut off by the output token cap.
+_OUTPUT_TOKEN_LIMIT = "output token limit"
 # Diagnostic code of an incomplete Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _NO_TOOL_CALL = (
     "The model did not call the MIDI tool, so no variations were returned. "
     "Generating again may succeed."
+)
+_OUT_OF_TOKENS = (
+    "The model hit its output token limit before finishing all variations. "
+    "Lower or turn off thinking, or choose a model with a larger output limit."
 )
 _BAD_VARIATIONS = (
     "The model's response did not contain the requested number of valid "
@@ -202,7 +208,12 @@ def _failure(error: BaseException) -> AdapterFailure:
     elif isinstance(error, conductor_core.ProviderResponseError):
         # The provider answered, but without usable music; a new request may work.
         category = ErrorCategory.VALIDATION
-        message = _NO_TOOL_CALL if _MISSING_TOOL_CALL in detail else _BAD_VARIATIONS
+        if _OUTPUT_TOKEN_LIMIT in detail:
+            message = _OUT_OF_TOKENS
+        elif _MISSING_TOOL_CALL in detail:
+            message = _NO_TOOL_CALL
+        else:
+            message = _BAD_VARIATIONS
     elif isinstance(error, conductor_core.ProviderError) or any(
         x in name or x in detail
         for x in (
