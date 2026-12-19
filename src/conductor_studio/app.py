@@ -1117,6 +1117,12 @@ def create_app(
                                 value=controls.effort_value,
                                 visible=controls.effort_visible,
                                 label="Reasoning effort",
+                                # A model pick can reach the server twice, both
+                                # carrying the previous model's level after the
+                                # first has replaced the choices. Accept it here;
+                                # control_view replaces a level the model lacks,
+                                # and reasoning() refuses one at generation.
+                                allow_custom_value=True,
                             )
                             with gr.Accordion(
                                 "Advanced Settings",

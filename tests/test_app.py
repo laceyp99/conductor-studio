@@ -106,6 +106,53 @@ def test_provider_switch_does_not_preprocess_outgoing_dropdown_values(tmp_path):
     asyncio.run(switch_providers())
 
 
+def test_repeated_model_switch_tolerates_the_outgoing_effort(tmp_path):
+    from gradio.state_holder import SessionState
+
+    catalog = ModelCatalog()
+    credentials = CredentialStore(environment={})
+    service = SimpleNamespace(
+        store=SimpleNamespace(studio_root=tmp_path),
+        credentials=credentials,
+        history=list,
+        favorites=list,
+    )
+    app = create_app(service=service, catalog=catalog, credentials=credentials)
+    config = app.get_config_file()
+    ids = {
+        component["props"].get("label"): component["id"]
+        for component in config["components"]
+    }
+
+    def handler(label):
+        return next(
+            dependency["id"]
+            for dependency in config["dependencies"]
+            if any(
+                tuple(target) == (ids[label], "input")
+                for target in dependency["targets"]
+            )
+        )
+
+    async def pick_model_twice():
+        state = SessionState(app)
+        await app.process_api(
+            handler("Provider"), ["Anthropic", None, 0.7, False], state=state
+        )
+        sonnet = ["Anthropic", "claude-sonnet-4-6", "effort", 0.7, False, "low"]
+        await app.process_api(handler("Model"), sonnet, state=state)
+        # The browser can deliver one model pick twice, both carrying the
+        # effort chosen for the previous model.
+        haiku = ["Anthropic", "claude-haiku-4-5", "effort", 0.7, False, "none"]
+        for _ in range(2):
+            result = await app.process_api(handler("Model"), haiku, state=state)
+            effort = result["data"][4]
+            assert effort["choices"] == []
+            assert effort["visible"] is False
+
+    asyncio.run(pick_model_twice())
+
+
 class _Catalog:
     def select_model(self, provider, preferred=None):
         models = self.models(provider)
