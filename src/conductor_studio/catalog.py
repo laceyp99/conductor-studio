@@ -14,7 +14,7 @@ from conductor_core import music
 
 from .core_adapter import ollama_model_list, ollama_model_status
 
-CORE_CLOUD_PROVIDERS = ("OpenAI", "Google", "Anthropic")
+CORE_CLOUD_PROVIDERS = ("OpenAI", "Google", "Anthropic", "OpenRouter")
 OLLAMA_PROVIDER = "Ollama"
 DEFAULT_OLLAMA_TIMEOUT = 2.0
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
@@ -129,12 +129,6 @@ class OllamaReadiness:
         }
 
 
-def _positive_int(value: Any, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise CatalogError(f"{label} must be a positive integer")
-    return value
-
-
 def _optional_int(value: Any, label: str) -> int | None:
     if value is None:
         return None
@@ -247,8 +241,8 @@ def _normalize_cloud_model(provider: str, model: Any, raw: Any) -> ModelCapabili
         raise CatalogError(
             f"{provider}/{model} rate_limits must contain RPM, TPM, and RPD"
         )
-    rpm = _positive_int(rate_limits.get("RPM"), f"{provider}/{model} RPM")
-    for field in ("TPM", "RPD"):
+    # Core allows null limits; OpenRouter documents no request limit.
+    for field in ("RPM", "TPM", "RPD"):
         value = rate_limits.get(field)
         if value is not None and (
             isinstance(value, bool) or not isinstance(value, int) or value <= 0
@@ -271,7 +265,7 @@ def _normalize_cloud_model(provider: str, model: Any, raw: Any) -> ModelCapabili
         control_mode=_control_mode(
             thinking_supported=thinking, efforts=efforts, thinking_off=thinking_off
         ),
-        rpm=rpm,
+        rpm=rate_limits["RPM"],
         thinking_off=thinking_off,
         thinking_fixed_temperature=fixed_temperature,
     )
@@ -409,6 +403,7 @@ class ModelCatalog:
             "google": "Google",
             "gemini": "Google",
             "anthropic": "Anthropic",
+            "openrouter": "OpenRouter",
             "ollama": OLLAMA_PROVIDER,
         }
         return aliases.get(provider.strip().lower(), provider)

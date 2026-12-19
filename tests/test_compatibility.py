@@ -17,6 +17,7 @@ def test_core_public_contract_is_available() -> None:
         "scale",
         "description",
         "model",
+        "provider",
         "temperature",
         "use_thinking",
         "effort",
@@ -44,6 +45,7 @@ def test_core_variation_contract_is_available() -> None:
         "scale",
         "description",
         "model",
+        "provider",
         "count",
         "temperature",
         "use_thinking",
@@ -140,10 +142,16 @@ def test_core_context_length_error_is_a_provider_request_error() -> None:
     assert (error.model, error.prompt_tokens) == ("m", 5)
 
 
+def test_core_reports_unusable_model_output_as_a_response_error() -> None:
+    error = conductor_core.ProviderResponseError("OpenAI", "did not call the tool")
+    assert isinstance(error, conductor_core.ProviderRequestError)
+    assert not isinstance(error, conductor_core.ProviderContextLengthError)
+
+
 def test_core_metadata_and_offline_resources_load() -> None:
     model_info = music.get_model_info()
     assert isinstance(model_info.get("models"), dict)
-    assert {"OpenAI", "Anthropic", "Google"} <= set(model_info["models"])
+    assert {"OpenAI", "Anthropic", "Google", "OpenRouter"} <= set(model_info["models"])
     # Studio reads these 0.6.0 reasoning fields; the real catalog must parse.
     thinking = [
         config
@@ -164,7 +172,6 @@ def test_pinned_metadata_yields_the_expected_reasoning_controls() -> None:
         (item.provider, item.model): item.control_mode for item in catalog.models()
     }
     assert modes["OpenAI", "gpt-5.1"] == "effort"
-    assert modes["OpenAI", "gpt-5"] == "effort"
     for model in (
         "claude-opus-5",
         "claude-sonnet-5",
@@ -177,12 +184,16 @@ def test_pinned_metadata_yields_the_expected_reasoning_controls() -> None:
         assert claude.control_mode == "effort"
         assert claude.effort_choices[0] == "none"
         assert claude.reasoning(False, "none") == (False, None)
-    assert modes["Anthropic", "claude-sonnet-4-5"] == "thinking"
+    assert modes["Anthropic", "claude-haiku-4-5"] == "thinking"
+    assert modes["OpenRouter", "qwen/qwen3.8-flash"] == "thinking"
+    deepseek = catalog.lookup("OpenRouter", "deepseek/deepseek-v4.1-flash")
+    assert deepseek.effort_choices[0] == "none"
+    assert deepseek.rpm is None
     # Always-on models cannot switch reasoning off, so they get no ``none``.
     assert "none" not in catalog.lookup("Anthropic", "claude-opus-5-5").effort_choices
     assert catalog.lookup("OpenAI", "gpt-5.1").effort_choices[0] == "none"
     # Core lists each provider's newest model first; the UI opens on it.
-    assert catalog.models(DEFAULT_PROVIDER)[0].model == "gemini-4-neon"
+    assert catalog.models(DEFAULT_PROVIDER)[0].model == "gemini-helium"
 
 
 def test_core_engine_supports_unlimited_isolated_storage(tmp_path) -> None:

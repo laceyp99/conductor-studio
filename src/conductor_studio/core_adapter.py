@@ -13,8 +13,8 @@ from typing import Any
 import conductor_core
 from conductor_core import playback
 from conductor_core.config import ProviderCredentials
+from conductor_core.models import Loop
 from conductor_core.storage import FilesystemArtifactStore
-from pydantic import ValidationError
 
 from .logs import tracebacks_enabled
 from .models import AudioState, ErrorCategory, FailureInfo, MidiState, SessionManifest
@@ -30,10 +30,24 @@ _SECRETS = (
     re.compile(r"(?<=//)[^/\s@'\"]+(?=@)"),
     re.compile(r"(?i)(?<=[?&]key=)[^\s&'\"]+"),
 )
-# Core ValueError text for a model that answered without calling its tool.
+# Core ProviderResponseError text for a model that answered without its tool.
 _MISSING_TOOL_CALL = "did not call"
-# Core ValueError text for a model reply that cannot become a valid batch.
-_MODEL_OUTPUT_ERRORS = ("did not include", "wrong_count")
+# Core ProviderResponseError text for a reply cut off by the output token cap.
+_OUTPUT_TOKEN_LIMIT = "output token limit"
+# Diagnostic code of an incomplete Core batch, raised by ``normalize_result``.
+_WRONG_COUNT = "wrong_count"
+_NO_TOOL_CALL = (
+    "The model did not call the MIDI tool, so no variations were returned. "
+    "Generating again may succeed."
+)
+_OUT_OF_TOKENS = (
+    "The model hit its output token limit before finishing all variations. "
+    "Lower or turn off thinking, or choose a model with a larger output limit."
+)
+_BAD_VARIATIONS = (
+    "The model's response did not contain the requested number of valid "
+    "variations. Generating again may succeed."
+)
 # Logged diagnostics must not expose local paths. Quoted text holding a path
 # separator covers subprocess arguments and other quoted paths; slashes inside
 # an http(s) URL don't count, so provider messages that link to docs stay
@@ -128,6 +142,17 @@ def ollama_model_status(
     return {"model_capabilities": inspection.capabilities, "error": None}
 
 
+def expanded_loop_notes(loop: Any) -> list[tuple[int, Any]]:
+    """Return Core's ``(bar, note)`` pairs for a loop, chord tones included.
+
+    ``loop`` is a Core ``Loop`` or its JSON dump. Raises ``ValueError`` (or
+    pydantic's subclass of it) when the payload is not a valid Core loop.
+    Expansion warnings are dropped: the batch already recorded them per slot.
+    """
+    parsed = loop if isinstance(loop, Loop) else Loop.model_validate(loop)
+    return parsed.expanded_notes(on_warning=lambda _message: None)
+
+
 def _path_free(error: BaseException) -> str:
     """Return error text for logs with local paths replaced by ``[path]``."""
     if isinstance(error, OSError) and error.strerror:
@@ -180,6 +205,15 @@ def _failure(error: BaseException) -> AdapterFailure:
             "Lower or turn off thinking, choose a model with a larger context, "
             "or set a larger Ollama context window.",
         )
+    elif isinstance(error, conductor_core.ProviderResponseError):
+        # The provider answered, but without usable music; a new request may work.
+        category = ErrorCategory.VALIDATION
+        if _OUTPUT_TOKEN_LIMIT in detail:
+            message = _OUT_OF_TOKENS
+        elif _MISSING_TOOL_CALL in detail:
+            message = _NO_TOOL_CALL
+        else:
+            message = _BAD_VARIATIONS
     elif isinstance(error, conductor_core.ProviderError) or any(
         x in name or x in detail
         for x in (
@@ -192,20 +226,8 @@ def _failure(error: BaseException) -> AdapterFailure:
         )
     ):
         category, message = ErrorCategory.PROVIDER, "Provider request failed."
-    elif isinstance(error, ValueError) and _MISSING_TOOL_CALL in detail:
-        category, message = (
-            ErrorCategory.VALIDATION,
-            "The model did not call the MIDI tool, so no variations were "
-            "returned. Generating again may succeed.",
-        )
-    elif isinstance(error, ValidationError) or (
-        isinstance(error, ValueError) and any(x in detail for x in _MODEL_OUTPUT_ERRORS)
-    ):
-        category, message = (
-            ErrorCategory.VALIDATION,
-            "The model's response did not contain the requested number of valid variations. "
-            "Generating again may succeed.",
-        )
+    elif isinstance(error, ValueError) and _WRONG_COUNT in detail:
+        category, message = ErrorCategory.VALIDATION, _BAD_VARIATIONS
     elif isinstance(error, TypeError):
         # A TypeError is a Studio, Core, or dependency bug, not a settings problem.
         category, message = (
@@ -292,6 +314,7 @@ class CoreAdapter:
             "scale": settings.scale,
             "description": settings.prompt,
             "model": settings.model,
+            "provider": settings.provider,
             "count": settings.variation_count,
             "use_thinking": settings.extended_thinking,
             "effort": settings.effort,

@@ -205,3 +205,33 @@ def test_placeholder_roll_shows_the_grid_without_notes():
     assert not figure.data
     assert labels[:4] == ["Bar 1", "Bar 2", "Bar 3", "Bar 4"]
     assert "No loop available" in labels
+
+
+def test_chord_tones_are_drawn_with_individual_notes():
+    loop = _loop_payload(
+        notes=[
+            {
+                "pitch": "E",
+                "octave": 4,
+                "velocity": 80,
+                "time": {"start_beat": 1, "duration": 4},
+            }
+        ]
+    )
+    loop["Bar_2"]["chords"] = [
+        {
+            "root": "C",
+            "octave": 4,
+            "quality": "major",
+            "voicing": "closed",
+            "performance": "block",
+            "spacing": 1,
+            "velocity": 90,
+            "velocity_profile": "uniform",
+            "time": {"start_beat": 5, "duration": 8},
+        }
+    ]
+
+    played = [(note.start, note.end, note.midi) for note in _notes(loop)]
+
+    assert played == [(0, 4, 64), (20, 28, 60), (20, 28, 64), (20, 28, 67)]

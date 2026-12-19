@@ -106,6 +106,53 @@ def test_provider_switch_does_not_preprocess_outgoing_dropdown_values(tmp_path):
     asyncio.run(switch_providers())
 
 
+def test_repeated_model_switch_tolerates_the_outgoing_effort(tmp_path):
+    from gradio.state_holder import SessionState
+
+    catalog = ModelCatalog()
+    credentials = CredentialStore(environment={})
+    service = SimpleNamespace(
+        store=SimpleNamespace(studio_root=tmp_path),
+        credentials=credentials,
+        history=list,
+        favorites=list,
+    )
+    app = create_app(service=service, catalog=catalog, credentials=credentials)
+    config = app.get_config_file()
+    ids = {
+        component["props"].get("label"): component["id"]
+        for component in config["components"]
+    }
+
+    def handler(label):
+        return next(
+            dependency["id"]
+            for dependency in config["dependencies"]
+            if any(
+                tuple(target) == (ids[label], "input")
+                for target in dependency["targets"]
+            )
+        )
+
+    async def pick_model_twice():
+        state = SessionState(app)
+        await app.process_api(
+            handler("Provider"), ["Anthropic", None, 0.7, False], state=state
+        )
+        sonnet = ["Anthropic", "claude-sonnet-4-6", "effort", 0.7, False, "low"]
+        await app.process_api(handler("Model"), sonnet, state=state)
+        # The browser can deliver one model pick twice, both carrying the
+        # effort chosen for the previous model.
+        haiku = ["Anthropic", "claude-haiku-4-5", "effort", 0.7, False, "none"]
+        for _ in range(2):
+            result = await app.process_api(handler("Model"), haiku, state=state)
+            effort = result["data"][4]
+            assert effort["choices"] == []
+            assert effort["visible"] is False
+
+    asyncio.run(pick_model_twice())
+
+
 class _Catalog:
     def select_model(self, provider, preferred=None):
         models = self.models(provider)
@@ -973,7 +1020,9 @@ def test_saving_or_clearing_the_ollama_host_rediscovers_on_the_generation_host()
     assert provider["value"] == "OpenAI"
     assert calls[-1] == ("list", "http://host-a:11434")
     assert catalog.ollama_status().models == ("alpha",)
-    assert status == "Not configured: OpenAI, Anthropic, Gemini"
+    assert status == (
+        "**Not configured**\n\n- OpenAI\n- Anthropic\n- Gemini\n- OpenRouter"
+    )
     assert credentials.resolve("ollama") == "http://host-a:11434"
 
 
@@ -1068,14 +1117,16 @@ def test_settings_cards_save_keys_and_host_independently(tmp_path):
         assert credentials.resolve("openai") == "environment-key"
         keys = handler("Save keys in memory")
         saved = await app.process_api(
-            keys["id"], ["temporary-key", "", "", "OpenAI"], state=state
+            keys["id"], ["temporary-key", "", "", "router-key", "OpenAI"], state=state
         )
         assert credentials.resolve("openai") == "temporary-key"
+        assert credentials.resolve("openrouter") == "router-key"
         assert credentials.resolve("ollama") == "http://new-host:11434"
         assert calls == ["http://new-host:11434"]
         assert "Session override" in saved["data"][9]
         assert "temporary-key" not in str(saved["data"])
-        assert all(value["value"] == "" for value in saved["data"][10:13])
+        assert "router-key" not in str(saved["data"])
+        assert all(value["value"] == "" for value in saved["data"][10:14])
         reset = handler("Use default")
         await app.process_api(reset["id"], ["OpenAI"], state=state)
         assert credentials.resolve("ollama") is None

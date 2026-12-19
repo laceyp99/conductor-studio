@@ -28,6 +28,7 @@ You can also set an environment variable before starting Studio.
 | OpenAI | `OPENAI_API_KEY` |
 | Anthropic | `ANTHROPIC_API_KEY` |
 | Google Gemini | `GEMINI_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
 | Ollama | `OLLAMA_API_HOST_ADDRESS` |
 
 Settings override the environment for the running process. **Clear session
