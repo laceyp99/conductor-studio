@@ -1020,7 +1020,9 @@ def test_saving_or_clearing_the_ollama_host_rediscovers_on_the_generation_host()
     assert provider["value"] == "OpenAI"
     assert calls[-1] == ("list", "http://host-a:11434")
     assert catalog.ollama_status().models == ("alpha",)
-    assert status == "Not configured: OpenAI, Anthropic, Gemini, OpenRouter"
+    assert status == (
+        "**Not configured**\n\n- OpenAI\n- Anthropic\n- Gemini\n- OpenRouter"
+    )
     assert credentials.resolve("ollama") == "http://host-a:11434"
 
 

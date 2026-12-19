@@ -647,8 +647,9 @@ class StudioController:
         sources: dict[str, list[str]] = {}
         for provider, name in names.items():
             sources.setdefault(statuses[provider].label(), []).append(name)
-        return " · ".join(
-            f"{source}: {', '.join(providers)}" for source, providers in sources.items()
+        return "\n\n".join(
+            f"**{source}**\n\n" + "\n".join(f"- {name}" for name in providers)
+            for source, providers in sources.items()
         )
 
     def save_credentials(
