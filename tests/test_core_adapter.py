@@ -23,7 +23,6 @@ from conductor_studio.core_adapter import (
 from conductor_studio.models import (
     AudioState,
     ErrorCategory,
-    MidiState,
     SessionManifest,
     SessionSettings,
 )
@@ -535,7 +534,9 @@ def _renderable_session(tmp_path, monkeypatch):
         "conductor_core.playback.resolve_soundfont", Playback.resolve_soundfont
     )
     monkeypatch.setattr("conductor_core.playback.midi_to_mp3", Playback.midi_to_mp3)
-    monkeypatch.setattr(adapter, "audio_readiness", lambda: (True, ""))
+    monkeypatch.setattr(
+        "conductor_core.playback.is_playback_available", lambda _: (True, "")
+    )
     data = _manifest().model_dump(mode="python")
     data["batch"].update(
         batch_id=outcome.batch_id, generation_ids=list(outcome.generation_ids)
@@ -594,27 +595,17 @@ def test_failed_check_after_audio_commit_drops_the_removed_reference(
     assert slot.audio.retryable is True
 
 
-def test_audio_readiness_prevents_render(tmp_path):
-    midi = tmp_path / "core" / "generations" / "gen" / "loop.mid"
-    midi.parent.mkdir(parents=True)
-    midi.write_bytes(b"MThd")
-
-    class Playback:
-        @staticmethod
-        def is_playback_available(soundfont):
-            return False, "FluidSynth missing"
-
-        @staticmethod
-        def midi_to_mp3(*args, **kwargs):
-            raise AssertionError("must not render")
-
-    manifest = _manifest()
-    slot = manifest.slot("01")
-    slot.midi, slot.artifacts.midi = MidiState.READY, "core/generations/gen/loop.mid"
-    assert (
-        CoreAdapter(tmp_path, playback_factory=Playback).render_audio(manifest, "01")
-        is None
+def test_audio_readiness_prevents_render(tmp_path, monkeypatch):
+    adapter, _, manifest = _renderable_session(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        "conductor_core.playback.is_playback_available",
+        lambda soundfont: (False, "FluidSynth missing"),
     )
+    monkeypatch.setattr(
+        adapter._engine, "render_audio", lambda *_: pytest.fail("must not render")
+    )
+    slot = manifest.slot("01")
+    assert adapter.render_audio(manifest, "01") is None
     assert slot.audio.state is AudioState.UNAVAILABLE
     assert "FluidSynth" in slot.audio.failure.message
 
@@ -697,8 +688,12 @@ def test_save_failures_preserve_slot_positions_and_accounting(
 
     store = SessionStore(tmp_path)
     service = StudioService(store=store, adapter_factory=factory)
-    session = service.create_session(_manifest().settings)
+    events = []
+    session = service.create_session(_manifest().settings, on_event=events.append)
     service.wait(session.session_id)
+    progress = [e.state for e in events if e.slot_id == "01" and e.progress]
+    assert "generating" not in progress[progress.index("processing_midi") :]
+
     saved = store.load(session.session_id)
     assert saved.batch.total_cost == 0.25
     if fail_all:

@@ -161,11 +161,15 @@ class StudioService:
         return SessionManifest.model_validate(payload)
 
     def _progress(self, session_id, event):
+        # The returned batch publishes terminal states and artifacts together.
+        if event.index is None and event.status in {"complete", "partial", "failed"}:
+            return
         with self._coordinator_lock:
             current = self.store.load(session_id)
             item_progress = event.index is not None and event.status in {
                 "persisting",
                 "complete",
+                "failed",
             }
             stage = SlotState.PROCESSING_MIDI if item_progress else SlotState.GENERATING
             message = (

@@ -268,7 +268,6 @@ class CoreAdapter:
         *,
         credentials: ProviderCredentials | None = None,
         engine_factory: Callable[[Any], Any] | None = None,
-        playback_factory: Any | None = None,
         default_soundfont_path: str | Path | None = None,
     ) -> None:
         self.session_root = Path(session_root).resolve()
@@ -277,15 +276,6 @@ class CoreAdapter:
         )
         self.engine_factory = engine_factory
         self.default_soundfont_path = default_soundfont_path
-        self.playback = (
-            playback
-            if playback_factory is None
-            else (
-                playback_factory
-                if hasattr(playback_factory, "midi_to_mp3")
-                else playback_factory()
-            )
-        )
         self.last_diagnostic: str | None = None
         self._engine: Any | None = None
 
@@ -522,21 +512,18 @@ class CoreAdapter:
         return
 
     def audio_readiness(self) -> tuple[bool, str]:
-        return _playback_readiness(self.playback, self.default_soundfont_path)
+        return _playback_readiness(self.default_soundfont_path)
 
     @staticmethod
     def system_audio_readiness() -> tuple[bool, str]:
-        return _playback_readiness(playback, None)
+        return _playback_readiness(None)
 
 
-def _playback_readiness(api: Any, soundfont: str | Path | None) -> tuple[bool, str]:
-    checker = getattr(api, "is_playback_available", None)
-    if not callable(checker):
-        return True, "Audio playback is ready."
-    if soundfont is None and hasattr(api, "get_default_soundfont"):
-        soundfont = api.get_default_soundfont()
+def _playback_readiness(soundfont: str | Path | None) -> tuple[bool, str]:
     try:
-        available, detail = checker(soundfont)
+        if soundfont is None:
+            soundfont = playback.get_default_soundfont()
+        available, detail = playback.is_playback_available(soundfont)
     except Exception:
         return (
             False,
