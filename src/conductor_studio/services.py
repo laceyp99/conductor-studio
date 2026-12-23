@@ -161,11 +161,15 @@ class StudioService:
         return SessionManifest.model_validate(payload)
 
     def _progress(self, session_id, event):
+        # The returned batch publishes terminal states and artifacts together.
+        if event.index is None and event.status in {"complete", "partial", "failed"}:
+            return
         with self._coordinator_lock:
             current = self.store.load(session_id)
             item_progress = event.index is not None and event.status in {
                 "persisting",
                 "complete",
+                "failed",
             }
             stage = SlotState.PROCESSING_MIDI if item_progress else SlotState.GENERATING
             message = (
@@ -205,7 +209,15 @@ class StudioService:
                     total_tokens=result.total_tokens,
                     failure=None,
                 )
-                for slot, item in zip(data["slots"], result.items, strict=True):
+                for index in result.failed_indexes:
+                    data["slots"][index].update(
+                        state="failed",
+                        progress=None,
+                        finished_at=moment,
+                        warnings=["Core could not save this variation."],
+                    )
+                for item in result.items:
+                    slot = data["slots"][item.index]
                     slot.update(
                         state="succeeded",
                         midi="ready",
@@ -214,7 +226,7 @@ class StudioService:
                     )
                     slot["artifacts"]["midi"] = item.midi_path
                     slot["warnings"] = list(item.warnings)
-                data["status"] = "completed"
+                data["status"] = "partial" if result.failed_indexes else "completed"
                 data["updated_at"] = moment
 
             saved = self.store.save(self._changed(current, change))
@@ -377,7 +389,8 @@ class StudioService:
                 return None
             if (
                 not isinstance(outcome, NormalizedBatchResult)
-                or len(outcome.items) != manifest.settings.variation_count
+                or len(outcome.items) + len(outcome.failed_indexes)
+                != manifest.settings.variation_count
             ):
                 self._failure(
                     session_id,

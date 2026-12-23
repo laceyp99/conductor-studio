@@ -44,7 +44,7 @@ Studio stores sessions under `~/.conductor/studio/sessions/`. Set
 ```
 
 The current `session.json` tracks the batch and its variations. Studio keeps
-the preceding valid version as `session.previous.json`. Each variation has
+the preceding valid version as `session.previous.json`. Each saved variation has
 its own generation folder and numbered folder for piano-roll data.
 
 **Treat the whole folder as private.** The batch record includes the system
@@ -59,7 +59,7 @@ the provider finished, the request may have been billed even when no results
 appear. Check **History** before generating again.
 
 Back up the Studio folder before downgrading. Older versions can read
-four-variation sessions but may reject other batch sizes.
+complete four-variation sessions but may reject partial batches or other batch sizes.
 
 ## Deletion
 

@@ -14,7 +14,6 @@ import conductor_core
 from conductor_core import playback
 from conductor_core.config import ProviderCredentials
 from conductor_core.models import Loop
-from conductor_core.storage import FilesystemArtifactStore
 
 from .logs import tracebacks_enabled
 from .models import AudioState, ErrorCategory, FailureInfo, MidiState, SessionManifest
@@ -91,10 +90,15 @@ class NormalizedBatchResult:
     input_tokens: int | None
     output_tokens: int | None
     total_tokens: int | None
+    failed_indexes: tuple[int, ...] = ()
 
     @property
-    def generation_ids(self) -> tuple[str, ...]:
-        return tuple(item.generation_id for item in self.items)
+    def generation_ids(self) -> tuple[str | None, ...]:
+        # Preserve slot positions so retries target the right Core generation.
+        ids: list[str | None] = [None] * (len(self.items) + len(self.failed_indexes))
+        for item in self.items:
+            ids[item.index] = item.generation_id
+        return tuple(ids)
 
 
 @dataclass(frozen=True)
@@ -264,7 +268,6 @@ class CoreAdapter:
         *,
         credentials: ProviderCredentials | None = None,
         engine_factory: Callable[[Any], Any] | None = None,
-        playback_factory: Any | None = None,
         default_soundfont_path: str | Path | None = None,
     ) -> None:
         self.session_root = Path(session_root).resolve()
@@ -273,15 +276,6 @@ class CoreAdapter:
         )
         self.engine_factory = engine_factory
         self.default_soundfont_path = default_soundfont_path
-        self.playback = (
-            playback
-            if playback_factory is None
-            else (
-                playback_factory
-                if hasattr(playback_factory, "midi_to_mp3")
-                else playback_factory()
-            )
-        )
         self.last_diagnostic: str | None = None
         self._engine: Any | None = None
 
@@ -337,7 +331,14 @@ class CoreAdapter:
             raise ValueError("invalid batch progress ID")
         if index is not None and (type(index) is not int or index not in range(count)):
             raise ValueError("invalid batch progress index")
-        if status not in {None, "started", "persisting", "complete", "failed"}:
+        if status not in {
+            None,
+            "started",
+            "persisting",
+            "complete",
+            "partial",
+            "failed",
+        }:
             raise ValueError("invalid batch progress status")
         if index is not None and status is None:
             raise ValueError("item progress requires status")
@@ -367,8 +368,10 @@ class CoreAdapter:
         return relative.as_posix()
 
     def normalize_result(self, result: Any, count: int) -> NormalizedBatchResult:
-        if getattr(result, "status", None) != "complete":
+        if result.status not in {"complete", "partial"}:
             diagnostic = getattr(result, "diagnostic", None)
+            if getattr(diagnostic, "code", None) == "save_failed":
+                raise OSError("Core could not save any variations")
             raise ValueError(
                 "Core returned an incomplete variation batch: "
                 f"{getattr(diagnostic, 'code', None)}: "
@@ -377,10 +380,17 @@ class CoreAdapter:
         metadata, items = result.metadata, tuple(result.items)
         if metadata.requested_count != count or metadata.received_count != count:
             raise ValueError("Core returned the wrong variation count")
-        if tuple(item.index for item in items) != tuple(range(count)):
+        failed = tuple(f.index for f in getattr(result, "failures", ()))
+        saved = tuple(item.index for item in items)
+        if (
+            not saved
+            or bool(failed) != (result.status == "partial")
+            or sorted(saved + failed) != list(range(count))
+            or saved != tuple(sorted(saved))
+        ):
             raise ValueError("Core returned invalid variation indexes")
         ids = tuple(_safe(item.generation.id, 200) for item in items)
-        if any(not value for value in ids) or len(set(ids)) != count:
+        if any(not value for value in ids) or len(set(ids)) != len(items):
             raise ValueError("Core returned invalid generation IDs")
         batch_id = _safe(metadata.batch_id, 200)
         if not batch_id:
@@ -388,15 +398,19 @@ class CoreAdapter:
         normalized = tuple(
             NormalizedBatchItem(
                 item.index,
-                ids[item.index],
+                generation_id,
                 self._core_reference(item.generation.midi_path, "MIDI"),
                 item.loop,
                 tuple(filter(None, (_safe(w) for w in item.warnings))),
             )
-            for item in items
+            for item, generation_id in zip(items, ids, strict=True)
         )
         return NormalizedBatchResult(
-            batch_id, normalized, self.core_version(), **_accounting(result)
+            batch_id,
+            normalized,
+            self.core_version(),
+            failed_indexes=failed,
+            **_accounting(result),
         )
 
     def generate_batch(
@@ -446,22 +460,11 @@ class CoreAdapter:
         committed = False
         try:
             generation_id = manifest.batch.generation_ids[int(slot_id) - 1]
-            soundfont = self.default_soundfont_path
-            if soundfont is None and hasattr(self.playback, "get_default_soundfont"):
-                soundfont = self.playback.get_default_soundfont()
-            if hasattr(self.playback, "resolve_soundfont"):
-                soundfont = self.playback.resolve_soundfont(soundfont)
-            # Core stages, names, and commits the audio, and removes the old file.
-            # Staging fails if the session was deleted, so nothing is recreated.
-            store = FilesystemArtifactStore(self.core_root, max_generations=None)
-            with store.stage_generation_audio(generation_id) as stage:
-                rendered = self.playback.midi_to_mp3(
-                    str(midi), output_path=stage.path, soundfont_name=soundfont
-                )
-                if Path(rendered).resolve() != Path(stage.path).resolve():
-                    raise ValueError("audio renderer returned an unsafe path")
-                metadata = stage.commit(soundfont=soundfont)
-                committed = True
+            if generation_id is None:
+                raise ValueError("Missing generation ID for saved MIDI")
+            engine = self._engine or self.build_engine()
+            metadata = engine.render_audio(generation_id)
+            committed = True
             relative = self._core_reference(metadata.audio_path, "audio")
             slot.artifacts.audio = relative
             slot.audio.state, slot.audio.failure, slot.audio.retryable = (
@@ -509,21 +512,18 @@ class CoreAdapter:
         return
 
     def audio_readiness(self) -> tuple[bool, str]:
-        return _playback_readiness(self.playback, self.default_soundfont_path)
+        return _playback_readiness(self.default_soundfont_path)
 
     @staticmethod
     def system_audio_readiness() -> tuple[bool, str]:
-        return _playback_readiness(playback, None)
+        return _playback_readiness(None)
 
 
-def _playback_readiness(api: Any, soundfont: str | Path | None) -> tuple[bool, str]:
-    checker = getattr(api, "is_playback_available", None)
-    if not callable(checker):
-        return True, "Audio playback is ready."
-    if soundfont is None and hasattr(api, "get_default_soundfont"):
-        soundfont = api.get_default_soundfont()
+def _playback_readiness(soundfont: str | Path | None) -> tuple[bool, str]:
     try:
-        available, detail = checker(soundfont)
+        if soundfont is None:
+            soundfont = playback.get_default_soundfont()
+        available, detail = playback.is_playback_available(soundfont)
     except Exception:
         return (
             False,

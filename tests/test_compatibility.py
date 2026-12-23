@@ -57,7 +57,7 @@ def test_core_variation_contract_is_available() -> None:
     ]
 
     batch_fields = list(conductor_core.VariationBatchResult.model_fields)
-    assert batch_fields == ["metadata", "items", "status", "diagnostic"]
+    assert batch_fields == ["metadata", "items", "failures", "status", "diagnostic"]
 
     item_fields = list(conductor_core.VariationResult.model_fields)
     assert item_fields == ["index", "loop", "generation", "warnings"]
