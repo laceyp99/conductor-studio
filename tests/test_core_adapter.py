@@ -27,6 +27,8 @@ from conductor_studio.models import (
     SessionManifest,
     SessionSettings,
 )
+from conductor_studio.services import StudioService
+from conductor_studio.storage import SessionStore
 from conductor_studio.variation import create_manifest
 
 
@@ -199,7 +201,7 @@ _MESSAGES = [
 ]
 
 
-def _fake_provider(monkeypatch):
+def _fake_provider(monkeypatch, *, cost=None):
     """Replace only the provider call, so the real Core engine and store run."""
     note = Note(
         pitch="C",
@@ -221,7 +223,7 @@ def _fake_provider(monkeypatch):
             provider="OpenAI",
             messages=_MESSAGES,
             usage=None,
-            cost=None,
+            cost=cost,
         ),
     )
 
@@ -529,7 +531,11 @@ def _renderable_session(tmp_path, monkeypatch):
             Path(output_path).write_bytes(b"ID3")
             return output_path
 
-    adapter.playback = Playback
+    monkeypatch.setattr(
+        "conductor_core.playback.resolve_soundfont", Playback.resolve_soundfont
+    )
+    monkeypatch.setattr("conductor_core.playback.midi_to_mp3", Playback.midi_to_mp3)
+    monkeypatch.setattr(adapter, "audio_readiness", lambda: (True, ""))
     data = _manifest().model_dump(mode="python")
     data["batch"].update(
         batch_id=outcome.batch_id, generation_ids=list(outcome.generation_ids)
@@ -660,3 +666,58 @@ def test_ollama_inspection_normalizes_core_records(monkeypatch, result):
     )
     assert bool(status["error"]) == (result != "success")
     assert "secret" not in str(status)
+
+
+@pytest.mark.parametrize("fail_all", [False, True])
+def test_save_failures_preserve_slot_positions_and_accounting(
+    tmp_path, monkeypatch, fail_all
+):
+    _fake_provider(monkeypatch, cost=0.25)
+    rendered = []
+
+    def factory(root, credentials):
+        adapter = CoreAdapter(root, credentials)
+        engine = adapter.build_engine()
+        finalize = engine.store.finalize_generation
+        indexes = iter(range(4))
+
+        def save(**kwargs):
+            if next(indexes) == 1 or fail_all:
+                raise OSError("disk full")
+            return finalize(**kwargs)
+
+        def render(generation_id):
+            rendered.append(generation_id)
+            raise RuntimeError("no audio device")
+
+        monkeypatch.setattr(engine.store, "finalize_generation", save)
+        monkeypatch.setattr(engine, "render_audio", render)
+        monkeypatch.setattr(adapter, "audio_readiness", lambda: (True, ""))
+        return adapter
+
+    store = SessionStore(tmp_path)
+    service = StudioService(store=store, adapter_factory=factory)
+    session = service.create_session(_manifest().settings)
+    service.wait(session.session_id)
+    saved = store.load(session.session_id)
+    assert saved.batch.total_cost == 0.25
+    if fail_all:
+        assert saved.status == "failed"
+        assert saved.batch.failure.category is ErrorCategory.STORAGE
+        assert not rendered
+        return
+    assert saved.status == "partial"
+    assert [slot.state for slot in saved.slots] == [
+        "succeeded",
+        "failed",
+        "succeeded",
+        "succeeded",
+    ]
+    assert saved.batch.generation_ids[1] is None
+    assert saved.slot("02").artifacts.midi is None
+    assert sorted(rendered) == sorted(g for g in saved.batch.generation_ids if g)
+    with pytest.raises(ValueError, match="retryable"):
+        service.retry_audio(saved.session_id, "02")
+    service.retry_audio(saved.session_id, "03")
+    service.wait(saved.session_id)
+    assert rendered[-1] == saved.batch.generation_ids[2]

@@ -205,7 +205,15 @@ class StudioService:
                     total_tokens=result.total_tokens,
                     failure=None,
                 )
-                for slot, item in zip(data["slots"], result.items, strict=True):
+                for index in result.failed_indexes:
+                    data["slots"][index].update(
+                        state="failed",
+                        progress=None,
+                        finished_at=moment,
+                        warnings=["Core could not save this variation."],
+                    )
+                for item in result.items:
+                    slot = data["slots"][item.index]
                     slot.update(
                         state="succeeded",
                         midi="ready",
@@ -214,7 +222,7 @@ class StudioService:
                     )
                     slot["artifacts"]["midi"] = item.midi_path
                     slot["warnings"] = list(item.warnings)
-                data["status"] = "completed"
+                data["status"] = "partial" if result.failed_indexes else "completed"
                 data["updated_at"] = moment
 
             saved = self.store.save(self._changed(current, change))
@@ -377,7 +385,8 @@ class StudioService:
                 return None
             if (
                 not isinstance(outcome, NormalizedBatchResult)
-                or len(outcome.items) != manifest.settings.variation_count
+                or len(outcome.items) + len(outcome.failed_indexes)
+                != manifest.settings.variation_count
             ):
                 self._failure(
                     session_id,

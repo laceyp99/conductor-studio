@@ -9,14 +9,17 @@ and model. Select **Generate Variations** once.
 ```mermaid
 flowchart LR
     A[Save session settings] --> B[One Core batch request]
-    B --> C{All loops validated and saved?}
-    C -->|Yes| D[Show MIDI downloads]
-    C -->|No| E[Show one batch error]
+    B --> C{How many variations were saved?}
+    C -->|All| D[Show MIDI downloads]
+    C -->|Some| F[Show saved downloads and mark failed slots]
+    C -->|None| E[Show one batch error]
 ```
 
 Cards share progress. Downloads appear together, even if individual loops
 finish processing earlier. Cost and available token counts below the cards
-cover the whole batch.
+cover the whole batch. If a variation cannot be saved, its card shows **Failed**.
+Saved variations keep their original numbers and remain available for download
+and audio rendering. Studio does not repeat the request.
 
 Each session keeps its original settings. Generating again creates a new
 session and may incur another charge. Studio has no seed control for

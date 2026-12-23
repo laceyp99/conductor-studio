@@ -42,6 +42,7 @@ class SessionStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
+    PARTIAL = "partial"
     FAILED = "failed"
     INTERRUPTED = "interrupted"
 
@@ -182,7 +183,7 @@ class BatchRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
     core_version: str
     batch_id: str | None = None
-    generation_ids: list[str] = Field(default_factory=list)
+    generation_ids: list[str | None] = Field(default_factory=list)
     total_cost: float | None = Field(default=None, ge=0)
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
@@ -198,13 +199,14 @@ class BatchRecord(BaseModel):
 
     @field_validator("generation_ids")
     @classmethod
-    def _ids(cls, value: list[str]) -> list[str]:
+    def _ids(cls, value: list[str | None]) -> list[str | None]:
         if value and not MIN_VARIATIONS <= len(value) <= MAX_VARIATIONS:
             raise ValueError(
                 f"generation_ids must be empty or contain {MIN_VARIATIONS} to {MAX_VARIATIONS} items"
             )
-        value = [item.strip() for item in value]
-        if any(not item for item in value) or len(set(value)) != len(value):
+        value = [item.strip() if item is not None else None for item in value]
+        saved = [item for item in value if item is not None]
+        if (value and not saved) or "" in saved or len(set(saved)) != len(saved):
             raise ValueError("generation_ids must be nonblank and unique")
         return value
 
@@ -348,7 +350,6 @@ class SessionManifest(BaseModel):
         shared = {
             SlotState.QUEUED,
             SlotState.GENERATING,
-            SlotState.FAILED,
             SlotState.INTERRUPTED,
         }
         if states & shared and len(states) != 1:
@@ -363,15 +364,20 @@ class SessionManifest(BaseModel):
                 raise ValueError("batch failure state must match all slots")
         elif states in ({SlotState.FAILED}, {SlotState.INTERRUPTED}):
             raise ValueError("failed or interrupted slots require batch failure")
-        published = bool(self.batch.generation_ids)
-        midi = all(
-            s.state is SlotState.SUCCEEDED
-            and s.midi is MidiState.READY
-            and s.artifacts.midi
-            for s in self.slots
-        )
-        if published != bool(midi):
-            raise ValueError("batch IDs and all MIDI publish atomically")
+        ids = self.batch.generation_ids
+        if ids:
+            for slot, generation_id in zip(self.slots, ids, strict=True):
+                expected = SlotState.SUCCEEDED if generation_id else SlotState.FAILED
+                if slot.state is not expected:
+                    raise ValueError("batch IDs and MIDI must publish atomically")
+                if not generation_id and (
+                    slot.midi is MidiState.READY or slot.artifacts.midi
+                ):
+                    raise ValueError("unsaved slots cannot have MIDI")
+        elif SlotState.SUCCEEDED in states or (
+            SlotState.FAILED in states and len(states) > 1
+        ):
+            raise ValueError("batch IDs and MIDI must publish atomically")
         return self
 
     @classmethod
@@ -415,6 +421,8 @@ class SessionManifest(BaseModel):
             return SessionStatus.FAILED
         if states == {SlotState.INTERRUPTED}:
             return SessionStatus.INTERRUPTED
+        if states == {SlotState.SUCCEEDED, SlotState.FAILED}:
+            return SessionStatus.PARTIAL
         return SessionStatus.COMPLETED if self.terminal else SessionStatus.RUNNING
 
     def refresh_status(self):
