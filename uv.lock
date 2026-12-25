@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -469,8 +469,8 @@ wheels = [
 
 [[package]]
 name = "conductor-core"
-version = "0.25.0"
-source = { git = "https://github.com/laceyp99/conductor-core.git?rev=60d560abc57510bb299a1618e3f72331f0262f09#60d560abc57510bb299a1618e3f72331f0262f09" }
+version = "0.26.0"
+source = { git = "https://github.com/laceyp99/conductor-core.git?rev=141d9654bf2c52e4d1fe43e104143b88835add95#141d9654bf2c52e4d1fe43e104143b88835add95" }
 dependencies = [
     { name = "mido" },
     { name = "pydantic" },
@@ -508,7 +508,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "conductor-core", extras = ["providers"], git = "https://github.com/laceyp99/conductor-core.git?rev=60d560abc57510bb299a1618e3f72331f0262f09" },
+    { name = "conductor-core", extras = ["providers"], git = "https://github.com/laceyp99/conductor-core.git?rev=141d9654bf2c52e4d1fe43e104143b88835add95" },
     { name = "gradio", specifier = "==6.26.0" },
     { name = "matplotlib", specifier = ">=3.9,<4" },
     { name = "plotly", specifier = ">=6,<7" },
