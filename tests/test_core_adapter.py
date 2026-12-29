@@ -10,6 +10,7 @@ from conductor_core import (
     ProviderCredentials,
     ProviderRequestError,
     ProviderResponseError,
+    VariationUsage,
     routing,
 )
 from conductor_core.models import Bar, Loop, Note, TimeInformation
@@ -128,6 +129,21 @@ def test_batch_request_engine_config_progress_and_accounting(tmp_path, count):
     )
 
 
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"batch_id": " "},
+        {"variation_index": True, "status": "persisting"},
+        {"variation_index": 4, "status": "persisting"},
+        {"variation_index": 0},
+        {"status": "unknown"},
+    ],
+)
+def test_invalid_batch_progress_is_rejected(event):
+    with pytest.raises(ValueError, match="progress"):
+        CoreAdapter.normalize_progress(SimpleNamespace(**event), count=4)
+
+
 def test_wrong_count_indexes_missing_and_unsafe_paths_are_rejected(tmp_path):
     adapter, root = CoreAdapter(tmp_path), tmp_path / "core" / "generations"
     for result in (
@@ -221,7 +237,7 @@ def _fake_provider(monkeypatch, *, cost=None):
             variations=(loop,) * 4,
             provider="OpenAI",
             messages=_MESSAGES,
-            usage=None,
+            usage=VariationUsage(input_tokens=12, output_tokens=25, total_tokens=37),
             cost=cost,
         ),
     )
@@ -243,21 +259,6 @@ def test_core_records_keep_provider_messages_without_absolute_paths(
     assert history.diagnostics == ()
     assert len(history.records[0].generations) == 4
     assert list(history.records[0].manifest.messages) == _MESSAGES
-
-
-def test_provider_error_is_sanitized(tmp_path):
-    class Engine:
-        def __init__(self, config):
-            pass
-
-        def generate_variations(self, request, progress_callback):
-            raise TimeoutError("api_key=sk-super-secret provider payload")
-
-    outcome = CoreAdapter(tmp_path, engine_factory=Engine).generate_batch(_manifest())
-    assert isinstance(outcome, AdapterFailure)
-    assert outcome.failure.category is ErrorCategory.PROVIDER
-    assert "secret" not in outcome.failure.message.lower()
-    assert "sk-super-secret" not in outcome.diagnostic
 
 
 def test_context_length_error_explains_how_to_recover(tmp_path):
@@ -305,6 +306,11 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
             "Lower or turn off thinking",
         ),
         (
+            TimeoutError("api_key=sk-super-secret provider payload"),
+            ErrorCategory.PROVIDER,
+            "Provider request failed",
+        ),
+        (
             TypeError("unexpected keyword argument 'betas'"),
             ErrorCategory.CORE,
             "Studio or Conductor Core hit an internal error",
@@ -338,6 +344,8 @@ def test_batch_failures_are_specific_and_logged(
     assert isinstance(outcome, AdapterFailure)
     assert outcome.failure.category is category
     assert message in outcome.failure.message
+    assert "sk-super-secret" not in outcome.failure.message
+    assert "sk-super-secret" not in outcome.diagnostic
     assert [r.getMessage() for r in caplog.records] == [
         f"Generation batch failed ({category.value}): {outcome.diagnostic}"
     ]
@@ -696,6 +704,11 @@ def test_save_failures_preserve_slot_positions_and_accounting(
 
     saved = store.load(session.session_id)
     assert saved.batch.total_cost == 0.25
+    assert (
+        saved.batch.input_tokens,
+        saved.batch.output_tokens,
+        saved.batch.total_tokens,
+    ) == (12, 25, 37)
     if fail_all:
         assert saved.status == "failed"
         assert saved.batch.failure.category is ErrorCategory.STORAGE

@@ -1,6 +1,7 @@
 import os
 import threading
 from pathlib import Path
+from queue import Queue
 
 import pytest
 
@@ -35,15 +36,6 @@ def settings(**changes):
     )
 
 
-def test_favorite_write_is_blocked_during_background_work(tmp_path):
-    store = SessionStore(tmp_path / "studio")
-    service = StudioService(store=store)
-    service._active_session_id = "active-session"
-    # The busy check must happen before touching storage, even for a stale ID.
-    with pytest.raises(ActiveSessionError, match="favorites cannot change"):
-        service.set_favorite("stale-session", "01", True)
-
-
 class FakeAdapter:
     def __init__(self, root, credentials, *, outcome=None, gate=None):
         self.root = Path(root)
@@ -51,6 +43,7 @@ class FakeAdapter:
         self.gate = gate
         self.batch_calls = 0
         self.audio_calls = []
+        self.rendering = Queue()
 
     def generate_batch(self, manifest, callback):
         self.batch_calls += 1
@@ -83,7 +76,9 @@ class FakeAdapter:
     def render_audio(self, manifest, slot_id):
         self.audio_calls.append(slot_id)
         if self.gate:
-            self.gate.wait(3)
+            self.rendering.put(slot_id)
+            if not self.gate.wait(15):
+                raise TimeoutError("test did not release audio render")
         slot = manifest.slot(slot_id)
         path = f"variants/{slot_id}/preview.mp3"
         output = self.root / path
@@ -158,17 +153,22 @@ def test_unconsumed_runs_release_their_worker_and_events(tmp_path):
     # still retire its worker thread and queued manifest snapshots.
     service, _ = make_service(tmp_path)
     for _ in range(2):
-        created = service.create_session(settings(), on_event=lambda e: None)
-        for _ in range(3000):
-            if not service.generation_active:
-                break
-            threading.Event().wait(0.001)
+        workers = Queue()
+
+        def abandoned_stream(event, workers=workers):
+            workers.put(threading.current_thread())
+            raise RuntimeError("browser disconnected")
+
+        created = service.create_session(
+            settings(variation_count=2), on_event=abandoned_stream
+        )
+        # The first progress event comes from this run's generation worker.
+        worker = workers.get(timeout=10)
+        worker.join(timeout=10)
+        assert not worker.is_alive()
         assert not service.generation_active
-    assert (service._executors, service._events, service._callbacks) == ({}, {}, {})
-    workers = [t for t in threading.enumerate() if t.name.startswith("studio-run")]
-    for worker in workers:
-        worker.join(3)
-    assert not any(worker.is_alive() for worker in workers)
+        assert service.store.load(created.session_id).status == "completed"
+        assert (service._executors, service._events, service._callbacks) == ({}, {}, {})
     assert list(service.events(created.session_id, timeout=0.001)) == []
 
 
@@ -239,13 +239,16 @@ def test_active_lock_includes_all_concurrent_audio(tmp_path):
     gate = threading.Event()
     service, adapters = make_service(tmp_path, gate=gate)
     created = service.create_session(settings())
-    while len(adapters[0].audio_calls) < 4:
-        threading.Event().wait(0.001)
-    with pytest.raises(ActiveSessionError):
-        service.create_session(settings())
-    gate.set()
-    result = service.wait(created.session_id)
-    assert sorted(adapters[0].audio_calls) == ["01", "02", "03", "04"]
+    try:
+        started = [adapters[0].rendering.get(timeout=10) for _ in created.slots]
+        assert sorted(started) == ["01", "02", "03", "04"]
+        with pytest.raises(ActiveSessionError):
+            service.create_session(settings())
+        with pytest.raises(ActiveSessionError):
+            service.set_favorite("stale-session", "01", True)
+    finally:
+        gate.set()
+        result = service.wait(created.session_id)
     assert all(s.audio.state is AudioState.READY for s in result.slots)
     assert service.active_session_id is None
 
@@ -289,23 +292,17 @@ def test_audio_rendering_is_persisted_and_interruption_can_be_retried(tmp_path):
     service.store.save(completed)
 
     gate = threading.Event()
-    rendering = threading.Event()
     adapters = []
 
-    class PausedAdapter(FakeAdapter):
-        def render_audio(self, manifest, slot_id):
-            rendering.set()
-            super().render_audio(manifest, slot_id)
-
     def factory(root, credentials):
-        adapter = PausedAdapter(root, credentials, gate=gate)
+        adapter = FakeAdapter(root, credentials, gate=gate)
         adapters.append(adapter)
         return adapter
 
     service.adapter_factory = factory
     try:
         service.retry_audio(created.session_id, "02")
-        assert rendering.wait(3)
+        assert adapters[0].rendering.get(timeout=10) == "02"
         assert (
             service.store.load(created.session_id).slot("02").audio.state
             is AudioState.RENDERING

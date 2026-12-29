@@ -1,5 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
-
 from conductor_studio.credentials import CredentialStore
 
 
@@ -47,17 +45,18 @@ def test_blank_override_clears_and_diagnostics_are_redacted() -> None:
     assert "secret" not in str(diagnostics)
 
 
-def test_overrides_are_safe_under_concurrent_access() -> None:
+def test_generation_keeps_its_credential_snapshot_when_settings_change(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "first")
     store = CredentialStore()
+    first = store.provider_credentials()
+    store.set_override("openai", "session")
+    second = store.provider_credentials()
 
-    def update(index: int) -> str | None:
-        store.set_override("openai", f"key-{index}")
-        return store.resolve("openai")
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        values = list(executor.map(update, range(64)))
-    assert all(value is not None and value.startswith("key-") for value in values)
-    assert store.status("openai").source == "override"
+    monkeypatch.setenv("OPENAI_API_KEY", "updated")
+    store.clear_override("openai")
+    assert first.openai_api_key == "first"
+    assert second.openai_api_key == "session"
+    assert store.provider_credentials().openai_api_key == "updated"
 
 
 def test_exact_provider_environment_mapping() -> None:

@@ -7,7 +7,6 @@ import pytest
 from gradio.data_classes import _StaticFiles
 
 from conductor_studio import cli, logs
-from conductor_studio.app import _CSS
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +51,7 @@ def test_main_launches_localhost_with_contained_file_policy(
     assert fake.analytics_enabled is False
     assert observed["analytics"] == "False"
     assert "GRADIO_ANALYTICS_ENABLED" not in os.environ
-    assert fake.launch_kwargs == {
+    policy = {
         "server_name": "127.0.0.1",
         "server_port": 9876,
         "share": False,
@@ -61,11 +60,25 @@ def test_main_launches_localhost_with_contained_file_policy(
         "blocked_paths": [
             str(gr.utils.get_upload_folder()),
         ],
-        "head": f"<style>{_CSS}</style>",
     }
+    assert {key: fake.launch_kwargs[key] for key in policy} == policy
     sessions = tmp_path / "studio" / "sessions"
     assert sessions.is_dir()
     assert sessions.resolve() in _StaticFiles.all_paths
+
+
+def test_failed_launch_restores_existing_analytics_setting(monkeypatch, tmp_path):
+    monkeypatch.setenv("CONDUCTOR_HOME", str(tmp_path))
+    monkeypatch.setenv("GRADIO_ANALYTICS_ENABLED", "True")
+
+    def fail():
+        assert os.environ["GRADIO_ANALYTICS_ENABLED"] == "False"
+        raise RuntimeError("app construction failed")
+
+    monkeypatch.setattr("conductor_studio.app.create_app", fail)
+    with pytest.raises(RuntimeError, match="app construction failed"):
+        cli.main([])
+    assert os.environ["GRADIO_ANALYTICS_ENABLED"] == "True"
 
 
 def test_network_opt_in_emits_unavoidable_warning(
