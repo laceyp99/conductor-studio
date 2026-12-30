@@ -7,6 +7,7 @@ import pytest
 from gradio.data_classes import _StaticFiles
 
 from conductor_studio import cli, logs
+from conductor_studio.app import _CSS
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +63,7 @@ def test_main_launches_localhost_with_contained_file_policy(
         ],
     }
     assert {key: fake.launch_kwargs[key] for key in policy} == policy
+    assert f"<style>{_CSS}</style>" in fake.launch_kwargs["head"]
     sessions = tmp_path / "studio" / "sessions"
     assert sessions.is_dir()
     assert sessions.resolve() in _StaticFiles.all_paths

@@ -216,7 +216,7 @@ _MESSAGES = [
 ]
 
 
-def _fake_provider(monkeypatch, *, cost=None):
+def _fake_provider(monkeypatch, *, cost=None, usage=None):
     """Replace only the provider call, so the real Core engine and store run."""
     note = Note(
         pitch="C",
@@ -237,7 +237,7 @@ def _fake_provider(monkeypatch, *, cost=None):
             variations=(loop,) * 4,
             provider="OpenAI",
             messages=_MESSAGES,
-            usage=VariationUsage(input_tokens=12, output_tokens=25, total_tokens=37),
+            usage=usage,
             cost=cost,
         ),
     )
@@ -251,6 +251,11 @@ def test_core_records_keep_provider_messages_without_absolute_paths(
     outcome = adapter.generate_batch(_manifest())
 
     assert isinstance(outcome, NormalizedBatchResult), adapter.last_diagnostic
+    assert (outcome.input_tokens, outcome.output_tokens, outcome.total_tokens) == (
+        None,
+        None,
+        None,
+    )
     records = list(tmp_path.rglob("*.json"))
     assert len(records) == 5
     for record in records:
@@ -671,7 +676,11 @@ def test_ollama_inspection_normalizes_core_records(monkeypatch, result):
 def test_save_failures_preserve_slot_positions_and_accounting(
     tmp_path, monkeypatch, fail_all
 ):
-    _fake_provider(monkeypatch, cost=0.25)
+    _fake_provider(
+        monkeypatch,
+        cost=0.25,
+        usage=VariationUsage(input_tokens=12, output_tokens=25, total_tokens=37),
+    )
     rendered = []
 
     def factory(root, credentials):
