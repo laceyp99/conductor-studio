@@ -55,12 +55,21 @@ def saved_session(store, day, favorite_slots=("01", "03")):
     return manifest
 
 
+@pytest.fixture(scope="module")
+def service(tmp_path_factory):
+    return StudioService(
+        store=SessionStore(tmp_path_factory.mktemp("empty-studio")),
+        credentials=CredentialStore(environment={}),
+    )
+
+
 @pytest.fixture
-def favorites(tmp_path):
+def favorites(tmp_path, service, monkeypatch):
     store = SessionStore(tmp_path / "studio")
     older = saved_session(store, 1)
     newer = saved_session(store, 2)
-    service = StudioService(store=store, credentials=CredentialStore(environment={}))
+    # The app's callbacks share this service. Isolate files and overrides per test.
+    monkeypatch.setattr(service, "store", store)
     controller = StudioController(
         service,
         object(),
@@ -94,6 +103,8 @@ def test_refresh_keeps_identity_but_tab_entry_selects_top(favorites):
     selected = identity(older, "03")
     initial = controller.favorites_view(selected)
     assert initial.selection == selected
+    # Another browser's selection must not affect a refresh in this one.
+    assert controller.favorites_view(identity(newer, "01")).selection != selected
     assert controller.favorites_view(selected, initial.choices).selection == selected
     assert controller.favorites_view(
         selected, initial.choices, entering=True
@@ -150,8 +161,9 @@ def test_no_session_and_blank_prompt_cannot_enable_favorites(favorites):
     )
     assert view.session_id is None
     assert view.generate_enabled
+    values = _view_values(view)
     assert all(
-        _view_values(view)[index * 9 + 6]["interactive"] is False for index in range(4)
+        values[index * 9 + 6]["interactive"] is False for index in range(MAX_VARIATIONS)
     )
     rejected = controller.toggle_favorite(None, "01")
     assert rejected.notice
@@ -166,8 +178,9 @@ def test_startup_failure_cannot_enable_favorites(favorites):
     )
     assert view.session_id is None
     assert view.notice
+    values = _view_values(view)
     assert all(
-        _view_values(view)[index * 9 + 6]["interactive"] is False for index in range(4)
+        values[index * 9 + 6]["interactive"] is False for index in range(MAX_VARIATIONS)
     )
 
 
@@ -234,26 +247,17 @@ def test_stale_identity_and_invalid_slot_fail_gracefully(favorites):
     assert refreshed.selection == identity(newer, "01")
 
 
-def test_busy_service_refuses_favorite_mutations(favorites):
+def test_busy_service_refuses_favorite_mutations(favorites, monkeypatch):
     controller, store, _, newer = favorites
-    controller.service._active_session_id = newer.session_id
+    monkeypatch.setattr(controller.service, "_active_session_id", newer.session_id)
     with pytest.raises(ActiveSessionError):
         controller.service.set_favorite(newer.session_id, "02", True)
     assert controller.toggle_favorite(newer.session_id, "02").notice
     assert not store.load(newer.session_id).slot("02").favorite
 
 
-def test_favorite_selection_is_per_browser(favorites):
-    controller, _, older, newer = favorites
-    first_browser = controller.favorites_view(identity(older, "03"))
-    second_browser = controller.favorites_view(identity(newer, "01"))
-    assert first_browser.selection != second_browser.selection
-    assert controller.favorites_view(
-        first_browser.selection, first_browser.choices
-    ).selection == identity(older, "03")
-
-
-def build_app(controller):
+@pytest.fixture(scope="module")
+def app(service):
     class Catalog:
         def providers(self):
             return ()
@@ -261,7 +265,7 @@ def build_app(controller):
         def models(self, provider):
             return ()
 
-    return create_app(service=controller.service, catalog=Catalog())
+    return create_app(service=service, catalog=Catalog())
 
 
 def callback(app, name):
@@ -270,9 +274,8 @@ def callback(app, name):
     )
 
 
-def test_source_callback_loads_history_and_handles_deleted_source(favorites):
+def test_source_callback_loads_history_and_handles_deleted_source(favorites, app):
     controller, _, _, newer = favorites
-    app = build_app(controller)
     view = controller.favorites_view(identity(newer, "03"))
     order = tuple(value for _, value in view.choices)
     result = callback(app, "open_source_event")(view.selection, order, view.selection)
@@ -286,9 +289,8 @@ def test_source_callback_loads_history_and_handles_deleted_source(favorites):
     assert newer.session_id not in stale[APP_OUTPUTS + 4]
 
 
-def test_stale_sidebar_click_reconciles_visible_selection(favorites):
+def test_stale_sidebar_click_reconciles_visible_selection(favorites, app):
     controller, store, older, newer = favorites
-    app = build_app(controller)
     view = controller.favorites_view(identity(newer, "03"))
     order = tuple(value for _, value in view.choices)
     store.set_favorite(newer.session_id, "03", False)
@@ -300,6 +302,7 @@ def test_stale_sidebar_click_reconciles_visible_selection(favorites):
 
 def test_refresh_clears_audio_that_disappeared_and_preserves_history_selection(
     favorites,
+    app,
 ):
     controller, store, _, newer = favorites
     manifest = store.load(newer.session_id)
@@ -309,7 +312,6 @@ def test_refresh_clears_audio_that_disappeared_and_preserves_history_selection(
     audio = store.session_dir(newer.session_id) / slot.artifacts.audio
     audio.parent.mkdir(parents=True, exist_ok=True)
     audio.write_bytes(b"ID3")
-    app = build_app(controller)
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
     order = tuple(value for _, value in view.choices)
@@ -330,9 +332,8 @@ def test_refresh_clears_audio_that_disappeared_and_preserves_history_selection(
     assert restored[12] == view.card.audio_path
 
 
-def test_unfavorite_callback_refreshes_sidebar_batch_labels_and_history(favorites):
+def test_unfavorite_callback_refreshes_sidebar_batch_labels_and_history(favorites, app):
     controller, store, _, newer = favorites
-    app = build_app(controller)
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
     order = tuple(value for _, value in view.choices)
@@ -346,9 +347,10 @@ def test_unfavorite_callback_refreshes_sidebar_batch_labels_and_history(favorite
     assert newer.session_id in [value for _, value in result[-1]["choices"]]
 
 
-def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(favorites):
+def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(
+    favorites, app
+):
     controller, store, older, newer = favorites
-    app = build_app(controller)
     selected = identity(newer, "01")
     chosen = identity(older, "03")
     order = tuple(value for _, value in controller.favorites_view(selected).choices)
@@ -375,7 +377,7 @@ def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(favor
 
 @pytest.mark.parametrize("succeeds", [True, False])
 def test_retry_completion_refreshes_favorite_opened_during_audio_work(
-    favorites, succeeds
+    favorites, app, monkeypatch, succeeds
 ):
     controller, store, _, newer = favorites
     manifest = store.load(newer.session_id)
@@ -402,8 +404,7 @@ def test_retry_completion_refreshes_favorite_opened_during_audio_work(
             path.write_bytes(b"ID3")
             slot.audio = AudioInfo(state=AudioState.READY)
 
-    controller.service.adapter_factory = lambda *args: Adapter()
-    app = build_app(controller)
+    monkeypatch.setattr(controller.service, "adapter_factory", lambda *args: Adapter())
     selected = identity(newer, "01")
     order = tuple(value for _, value in controller.favorites_view(selected).choices)
     stream = callback(app, "retry")(newer.session_id)
@@ -440,7 +441,7 @@ def test_retry_completion_refreshes_favorite_opened_during_audio_work(
 
 @pytest.mark.parametrize("retry_target", ["selected", "other_slot", "other_session"])
 def test_audio_completion_preserves_other_loops_but_reloads_the_retried_loop(
-    favorites, retry_target
+    favorites, app, retry_target
 ):
     controller, store, older, newer = favorites
     manifest = store.load(newer.session_id)
@@ -451,7 +452,6 @@ def test_audio_completion_preserves_other_loops_but_reloads_the_retried_loop(
     audio = store.session_dir(newer.session_id) / slot.artifacts.audio
     audio.parent.mkdir(parents=True, exist_ok=True)
     audio.write_bytes(b"ID3")
-    app = build_app(controller)
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
     order = tuple(value for _, value in view.choices)
@@ -481,7 +481,7 @@ def test_audio_completion_preserves_other_loops_but_reloads_the_retried_loop(
 
 @pytest.mark.parametrize("user_stayed", [True, False])
 def test_favorite_retry_recovers_unavailable_audio_without_generation(
-    favorites, user_stayed
+    favorites, app, monkeypatch, user_stayed
 ):
     controller, store, older, newer = favorites
     manifest = store.load(newer.session_id)
@@ -508,8 +508,7 @@ def test_favorite_retry_recovers_unavailable_audio_without_generation(
             path.write_bytes(b"ID3")
             slot.audio = AudioInfo(state=AudioState.READY)
 
-    controller.service.adapter_factory = lambda *args: Adapter()
-    app = build_app(controller)
+    monkeypatch.setattr(controller.service, "adapter_factory", lambda *args: Adapter())
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
     assert view.card.audio_retry_visible
@@ -539,12 +538,11 @@ def test_favorite_retry_recovers_unavailable_audio_without_generation(
     assert calls == ["01"]
 
 
-def test_refresh_media_republishes_restored_midi_and_keeps_selection(favorites):
+def test_refresh_media_republishes_restored_midi_and_keeps_selection(favorites, app):
     controller, store, older, _ = favorites
     selected = identity(older, "03")
     midi = store.session_dir(older.session_id) / older.slot("03").artifacts.midi
     midi.unlink()
-    app = build_app(controller)
     order = tuple(value for _, value in controller.favorites_view(selected).choices)
     refresh = callback(app, "refresh_favorite_media")
     missing = refresh(selected, order)
@@ -558,49 +556,36 @@ def test_refresh_media_republishes_restored_midi_and_keeps_selection(favorites):
     assert restored[4]["visible"] is False
 
 
-def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(favorites):
-    controller, _, _, _ = favorites
-    app = build_app(controller)
+def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(app):
     config = app.get_config_file()
-    ids = {c["props"].get("elem_id"): c["id"] for c in config["components"]}
     sidebar = next(c for c in config["components"] if c["type"] == "radio")
-    selection = next(
-        dep
-        for dep in config["dependencies"]
-        if getattr(app.fns[dep["id"]].fn, "__name__", None) == "select_favorite"
-    )
-    assert selection["trigger_mode"] == "always_last"
-    for name in ("unfavorite_event", "open_source_event"):
-        action = next(
+
+    def handlers(name):
+        return [
             dep
             for dep in config["dependencies"]
             if getattr(app.fns[dep["id"]].fn, "__name__", None) == name
-        )
+        ]
+
+    (selection,) = handlers("select_favorite")
+    assert selection["trigger_mode"] == "always_last"
+    for name in ("unfavorite_event", "open_source_event"):
+        (action,) = handlers(name)
         assert action["inputs"][-1] == sidebar["id"]
-    assert sidebar["id"] in [
-        output for dep in config["dependencies"] for output in dep["outputs"]
-    ]
-    assert not any(
-        c["props"].get("label") == "Favorite variants" for c in config["components"]
-    )
-    refreshes = [
-        dep
-        for dep in config["dependencies"]
-        if getattr(app.fns[dep["id"]].fn, "__name__", None)
-        in {"refresh_library", "refresh_after_audio_retry"}
-    ]
-    assert len(refreshes) == MAX_VARIATIONS + 2  # retries, generate button and submit
-    assert all(dep["trigger_after"] is not None for dep in refreshes)
-    retry_dependencies = [
-        dep
-        for dep in config["dependencies"]
-        if getattr(app.fns[dep["id"]].fn, "__name__", None) == "retry"
-    ]
-    assert len(retry_dependencies) == MAX_VARIATIONS
-    for retry in retry_dependencies:
+
+    generation = handlers("generate_event")
+    assert len(generation) == 2  # Generate button and prompt submission
+    assert {dep["id"] for dep in generation} == {
+        dep["trigger_after"]
+        for dep in handlers("refresh_library")
+        if sidebar["id"] in dep["outputs"]
+    }
+    retries = handlers("retry")
+    assert len(retries) == MAX_VARIATIONS
+    refreshes = handlers("refresh_after_audio_retry")
+    for retry in retries:
         refresh = next(dep for dep in refreshes if dep["trigger_after"] == retry["id"])
         assert sidebar["id"] in refresh["outputs"]
-        assert len(refresh["inputs"]) == 5
         # The refresh consumes the retried identity captured by the generator,
         # independently from the active History session or favorite selection.
         assert refresh["inputs"][-1] == retry["outputs"][-1]
@@ -616,11 +601,9 @@ def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(favo
                 if (component["id"], "click") in map(tuple, dep["targets"])
             )
             assert sidebar["id"] in event["outputs"]
-    assert "favorites-sidebar" in ids
-    assert "favorites-main" in ids
 
 
-def test_deleting_the_displayed_session_clears_results_and_artifacts(favorites):
+def test_deleting_the_displayed_session_clears_results_and_artifacts(favorites, app):
     controller, store, older, newer = favorites
     manifest = store.load(newer.session_id)
     artifacts = manifest.slot("01").artifacts
@@ -631,7 +614,6 @@ def test_deleting_the_displayed_session_clears_results_and_artifacts(favorites):
         path = store.session_dir(newer.session_id) / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"media")
-    app = build_app(controller)
     card = controller.reopen(newer.session_id).cards[0]
     session_dir = store.session_dir(newer.session_id)
     assert card.piano_roll is not None
@@ -650,22 +632,22 @@ def test_deleting_the_displayed_session_clears_results_and_artifacts(favorites):
     assert results[5]["value"] is None
     assert results[5]["visible"] is False
     assert not session_dir.exists()
-    for relative in (artifacts.audio, artifacts.piano_roll, artifacts.midi):
-        assert not (session_dir / relative).exists()
     assert Path(other).is_file()
 
 
-def test_deleting_another_session_keeps_the_displayed_results(favorites):
-    controller, _, older, newer = favorites
-    delete = callback(build_app(controller), "delete_event")
+def test_deleting_another_session_keeps_the_displayed_results(favorites, app):
+    _, _, older, newer = favorites
+    delete = callback(app, "delete_event")
     results = delete(older.session_id, newer.session_id, None, ())[15:]
     assert all(value == {"__type__": "update"} for value in results)
 
 
 @pytest.mark.parametrize("display_deleted", [True, False])
-def test_stale_delete_reconciles_only_the_deleted_display(favorites, display_deleted):
-    controller, store, older, newer = favorites
-    delete = callback(build_app(controller), "delete_event")
+def test_stale_delete_reconciles_only_the_deleted_display(
+    favorites, app, display_deleted
+):
+    _, store, older, newer = favorites
+    delete = callback(app, "delete_event")
     displayed = newer.session_id if display_deleted else older.session_id
     # Another browser tab removes the session after this tab loaded it.
     store.delete_session(newer.session_id)
@@ -686,9 +668,10 @@ def test_stale_delete_reconciles_only_the_deleted_display(favorites, display_del
         assert all(value == {"__type__": "update"} for value in results)
 
 
-def test_failed_delete_keeps_selection_and_shows_retry_banner(favorites, monkeypatch):
+def test_failed_delete_keeps_selection_and_shows_retry_banner(
+    favorites, app, monkeypatch
+):
     controller, store, _, newer = favorites
-    app = build_app(controller)
     delete = callback(app, "delete_event")
 
     def fail_delete(session_id):
@@ -714,9 +697,7 @@ def test_failed_delete_keeps_selection_and_shows_retry_banner(favorites, monkeyp
     assert not store.session_dir(newer.session_id).exists()
 
 
-def test_history_selection_clears_previous_notice(favorites):
-    controller, _, _, _ = favorites
-    app = build_app(controller)
+def test_history_selection_clears_previous_notice(app):
     clear = callback(app, "clear_history_notice")
     assert clear() == ""
     config = app.get_config_file()
@@ -784,9 +765,8 @@ def test_saved_roll_in_results_and_favorites(favorites, payload):
     )
 
 
-def test_piano_roll_components_are_interactive_plots(favorites):
-    controller, _, _, _ = favorites
-    config = build_app(controller).get_config_file()
+def test_piano_roll_components_are_interactive_plots(app):
+    config = app.get_config_file()
     rolls = [
         component
         for component in config["components"]

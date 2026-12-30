@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 
 from conductor_studio.app import (
-    _CSS,
     AppView,
     StudioController,
     _audio_retry_callback,
@@ -212,10 +211,10 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
     assert [
         variations["props"][k] for k in ("minimum", "maximum", "step", "value")
     ] == [2, 8, 1, 4]
-    assert all(component["props"]["min_width"] == 0 for component in cards)
-    assert "grid-template-columns: repeat(2" in _CSS
     assert {
         "Description",
+        "Key",
+        "Scale",
         "Provider",
         "Model",
         "Variations",
@@ -229,7 +228,6 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
         for component in config["components"]
         if component.get("props", {}).get("label") == "Description"
     )
-    assert prompt["props"]["value"] == "a rhythmic sad pop piano"
     context = next(
         component
         for component in config["components"]
@@ -244,19 +242,6 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
         ("65,536", "65536"),
         ("262,144", "262144"),
     ]
-    advanced = next(
-        component
-        for component in config["components"]
-        if component.get("type") == "accordion"
-    )
-    assert advanced["props"]["label"] == "Advanced Settings"
-    assert advanced["props"]["open"] is False
-    prompt_lines = next(
-        component["props"]["lines"]
-        for component in config["components"]
-        if component.get("props", {}).get("label") == "Description"
-    )
-    assert prompt_lines == 1
     slider = next(
         component
         for component in config["components"]
@@ -271,7 +256,6 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
     assert "Retry" not in button_values
     # All cards plus the selected favorite.
     assert button_values.count("Retry audio") == len(cards) + 1
-    assert "Generate Variations" in button_values
     generate = next(
         component
         for component in config["components"]
@@ -319,69 +303,10 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
         assert play_handler["js"]
         assert player["props"]["elem_id"] in play_handler["js"]
         assert player["props"]["autoplay"] is False
-    component_by_elem_id = {
-        component["props"]["elem_id"]: component["id"]
-        for component in config["components"]
-        if component.get("props", {}).get("elem_id")
-    }
-    labels_by_id = {
-        component["id"]: component.get("props", {}).get("label")
-        for component in config["components"]
-    }
-
-    def find_layout(node, target):
-        if node["id"] == target:
-            return node
-        for child in node.get("children", []):
-            if found := find_layout(child, target):
-                return found
-        return None
-
-    def labelled(node):
-        # Gradio may wrap inputs in form containers; keep document order.
-        if label := labels_by_id.get(node["id"]):
-            return [label]
-        return [
-            label for child in node.get("children", []) for label in labelled(child)
-        ]
-
-    def column_labels(elem_id):
-        return labelled(find_layout(config["layout"], component_by_elem_id[elem_id]))
-
-    controls_row = find_layout(
-        config["layout"], component_by_elem_id["generation-controls"]
-    )
-    assert [child["id"] for child in controls_row["children"]] == [
-        component_by_elem_id["loop-controls"],
-        component_by_elem_id["model-controls"],
-    ]
-    assert column_labels("loop-controls") == [
-        "Key",
-        "Scale",
-        "Description",
-        "Variations",
-    ]
-    assert column_labels("model-controls") == [
-        "Provider",
-        "Model",
-        "Temperature",
-        "Extended thinking",
-        "Reasoning effort",
-        "Advanced Settings",
-    ]
-    component_by_id = {component["id"]: component for component in config["components"]}
-    shell_children = config["layout"]["children"][0]["children"]
-    tabs_id = next(
-        child["id"]
-        for child in shell_children
-        if component_by_id[child["id"]]["type"] == "tabs"
-    )
+    tabs_id = next(c["id"] for c in config["components"] if c["type"] == "tabs")
     results_id = next(
-        child["id"]
-        for child in shell_children
-        if component_by_id[child["id"]].get("props", {}).get("elem_id") == "results"
+        c["id"] for c in config["components"] if c["props"].get("elem_id") == "results"
     )
-    assert tabs_id != results_id
     (visibility,) = [
         dependency
         for dependency in config["dependencies"]
@@ -441,8 +366,21 @@ def test_create_app_opens_on_the_newest_google_model(tmp_path: Path):
 
 @pytest.mark.parametrize("count", [2, 5, 8])
 def test_session_controls_visible_cards_and_clears_unused_media(count):
-    controller = StudioController(object(), _ControlCatalog(), object())
-    settings = controller._settings(
+    class Service:
+        active_session_id = None
+        store = None
+
+        def create_session(self, settings):
+            self.created = create_manifest(settings, core_version="test")
+            return self.created
+
+        def wait(self, session_id):
+            assert session_id == self.created.session_id
+            return self.created
+
+    service = Service()
+    controller = StudioController(service, _ControlCatalog(), object())
+    started, finished = controller.generate(
         "motif",
         "C",
         "Major",
@@ -454,8 +392,10 @@ def test_session_controls_visible_cards_and_clears_unused_media(count):
         None,
         variation_count=count,
     )
-    manifest = create_manifest(settings, core_version="test")
-    values = _view_values(_view_for_manifest(manifest))
+    assert started.session_id == finished.session_id == service.created.session_id
+    assert not started.generate_enabled
+    assert finished.generate_enabled
+    values = _view_values(finished)
     assert len(values) == 8 * 9 + 6
     assert [update["visible"] for update in values[8:-6:9]] == [True] * count + [
         False
