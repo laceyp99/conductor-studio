@@ -1,7 +1,9 @@
 """Gradio presentation and testable Studio handlers."""
 
 import base64
+import html
 import json
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -10,6 +12,15 @@ from typing import Any
 
 from .catalog import DEFAULT_PROVIDER, OllamaReadiness
 from .credentials import SUPPORTED_PROVIDERS
+from .errors import (
+    GENERATION_RUNNING,
+    START_FAILED,
+    ErrorAction,
+    ErrorView,
+    describe_failure,
+    model_not_ready,
+)
+from .logs import tracebacks_enabled
 from .models import (
     DEFAULT_VARIATIONS,
     MAX_VARIATIONS,
@@ -22,6 +33,7 @@ from .models import (
 )
 from .storage import ContainmentError, SessionBusyError, StorageError
 
+_LOGGER = logging.getLogger(__name__)
 DEFAULT_TEMPERATURE = 0.7
 DEFAULT_PROMPT = "a rhythmic sad pop piano"
 # Ollama context window presets.  The default sends no ``num_ctx`` so the
@@ -43,7 +55,13 @@ body { background:var(--studio-ink); }
 .piano-roll .modebar-group { display:flex !important; flex-direction:column !important; padding:0 !important; }
 .piano-roll .modebar-btn { width:20px !important; height:20px !important; padding:2px !important; }
 .piano-roll .modebar-btn svg { width:14px; height:14px; }
-.accounting { color:#aeb9ca; font-size:.9rem; } .batch-error { border-left:3px solid #d97070; padding-left:.8rem; }
+.accounting { color:#aeb9ca; font-size:.9rem; }
+.error-card { padding:1rem !important; gap:.8rem !important; border:1px solid #d97070; border-left-width:4px; border-radius:10px; background:#351d25; color:#fff0f0; overflow-wrap:anywhere; }
+.error-card strong { display:block; color:#fff; font-size:1.1rem; }
+.error-card p { margin:.25rem 0 0; color:#fff0f0; }
+.error-text { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.8rem 2rem; }
+.error-card .error-note { margin:0; align-self:flex-start; white-space:nowrap; padding-left:1rem; border-left:1px solid #d97070; color:#e5bcc4; font-size:.9rem; }
+.error-card button.secondary { align-self:flex-start; width:auto; }
 .delete-error { display:flex; gap:.8rem; padding:1rem; border:1px solid #d97070; border-left-width:4px; border-radius:10px; background:#351d25; color:#fff0f0; overflow-wrap:anywhere; }
 .delete-error-icon { flex:none; font-size:1.3rem; font-weight:700; }
 .delete-error strong { display:block; margin-bottom:.35rem; font-size:1rem; }
@@ -88,7 +106,8 @@ class AppView:
     generate_enabled: bool = True
     notice: str = ""
     accounting: str = "Cost unavailable"
-    batch_error: str = ""
+    error: ErrorView | None = None
+    cards_visible: bool = True
 
 
 @dataclass(frozen=True)
@@ -155,13 +174,17 @@ def _empty_card(slot_id: str) -> CardView:
     )
 
 
-def _blank_view(enabled: bool, notice: str = "") -> AppView:
+def _blank_view(
+    enabled: bool, notice: str = "", error: ErrorView | None = None
+) -> AppView:
     """Results with no session, used when the displayed session is gone."""
     return AppView(
         None,
         tuple(_empty_card(s) for s in VariantSlot.SLOT_IDS[:DEFAULT_VARIATIONS]),
         enabled,
         notice,
+        error=error,
+        cards_visible=error is None,
     )
 
 
@@ -295,8 +318,10 @@ def _view_for_manifest(
     store: Any | None = None,
     generate_enabled: bool | None = None,
     notice: str = "",
+    can_generate: bool = False,
 ) -> AppView:
     cards = []
+    failure = manifest.batch.failure
     for slot in manifest.slots:
         published = _slot_paths(store, manifest, slot)
         cards.append(_card_view(manifest, slot, published, store))
@@ -306,7 +331,11 @@ def _view_for_manifest(
         manifest.terminal if generate_enabled is None else generate_enabled,
         notice,
         _accounting(manifest),
-        manifest.batch.failure.message if manifest.batch.failure else "",
+        describe_failure(failure, manifest.settings, can_generate=can_generate)
+        if failure
+        else None,
+        # A failed batch has nothing to play, so its empty cards only hide the error.
+        failure is None,
     )
 
 
@@ -357,13 +386,19 @@ class StudioController:
         )
 
     def _view(
-        self, manifest: SessionManifest, *, enabled: bool, notice: str = ""
+        self,
+        manifest: SessionManifest,
+        *,
+        enabled: bool,
+        notice: str = "",
+        can_generate: bool = False,
     ) -> AppView:
         return _view_for_manifest(
             manifest,
             store=self.service.store,
             generate_enabled=enabled,
             notice=notice,
+            can_generate=can_generate,
         )
 
     @staticmethod
@@ -434,7 +469,7 @@ class StudioController:
             if latest != shown:
                 shown = latest
                 yield self._view(shown, enabled=False)
-        yield self._view(self.service.wait(session_id), enabled=True)
+        yield self._view(self.service.wait(session_id), enabled=True, can_generate=True)
 
     def generate(
         self,
@@ -450,15 +485,16 @@ class StudioController:
         context_window: Any = None,
         variation_count: int = DEFAULT_VARIATIONS,
     ) -> Iterator[AppView]:
+        from .core_adapter import diagnostic
+        from .services import ActiveSessionError
+
         if error := self.validate_prompt(prompt):
             yield _blank_view(True, error)
             return
         try:
             capability = self.catalog.lookup(provider, model)
             if not capability.available:
-                yield _blank_view(
-                    True, capability.error or "The selected model is not ready."
-                )
+                yield _blank_view(True, error=model_not_ready(capability.error))
                 return
             manifest = self.service.create_session(
                 self._settings(
@@ -476,11 +512,15 @@ class StudioController:
                 )
             )
             yield from self._stream_session(manifest.session_id, manifest)
-        except Exception:
-            yield _blank_view(
-                True,
-                "Generation could not start. Check the selected model and settings.",
+        except ActiveSessionError:
+            yield _blank_view(True, error=GENERATION_RUNNING)
+        except Exception as error:
+            _LOGGER.warning(
+                "Generation could not start: %s",
+                diagnostic(error),
+                exc_info=tracebacks_enabled(),
             )
+            yield _blank_view(True, error=START_FAILED)
 
     def retry_audio(self, session_id: str, slot_id: str) -> Iterator[AppView]:
         try:
@@ -795,6 +835,26 @@ def _piano_roll_value(figure: Any) -> Any:
     return empty_piano_roll()
 
 
+def _error_values(error: ErrorView | None) -> list[Any]:
+    """Return updates for the error card: its text, then one button."""
+    if error is None:
+        return [
+            _update(visible=False),
+            "",
+            *[_update(visible=False)] * len(ErrorAction),
+        ]
+    next_step = f"<p>{html.escape(error.next_step)}</p>" if error.next_step else ""
+    note = (
+        '<p class="error-note">See terminal for full error.</p>' if error.logged else ""
+    )
+    return [
+        _update(visible=True),
+        f'<div class="error-text" role="alert"><div><strong>{html.escape(error.message)}'
+        f"</strong>{next_step}</div>{note}</div>",
+        *(_update(visible=action is error.action) for action in ErrorAction),
+    ]
+
+
 def _view_values(view: AppView) -> list[Any]:
     values: list[Any] = []
     # Gradio requires fixed outputs. Clear unused players when a smaller batch opens.
@@ -829,8 +889,12 @@ def _view_values(view: AppView) -> list[Any]:
         _update(view.cards[0].metadata, visible=bool(view.session_id)),
         view.session_id,
         view.notice,
-        view.accounting,
-        _update(view.batch_error, visible=bool(view.batch_error)),
+        _update(
+            view.accounting,
+            visible=view.cards_visible or view.accounting != AppView.accounting,
+        ),
+        _update(visible=view.cards_visible),
+        *_error_values(view.error),
         _update(interactive=view.generate_enabled),
     ]
 
@@ -1198,7 +1262,9 @@ def create_app(
                                 controller.cloud_credentials_status(),
                                 elem_id="cloud-credential-status",
                             )
-                            with gr.Accordion("Change API keys", open=False):
+                            with gr.Accordion(
+                                "Change API keys", open=False
+                            ) as api_keys:
                                 openai_secret = gr.Textbox(
                                     type="password", label="OpenAI API key"
                                 )
@@ -1239,16 +1305,26 @@ def create_app(
             # hidden elsewhere. Reopen events update this same read-only batch
             # presentation instead of hidden tab-local output.
             with gr.Column(elem_id="results") as results:
+                with gr.Column(
+                    visible=False, elem_classes=["error-card"]
+                ) as error_card:
+                    error_text = gr.HTML(padding=False)
+                    # One button per action keeps each click handler fixed;
+                    # a view shows at most one of them.
+                    error_buttons = {
+                        action: gr.Button(action.value, size="md", visible=False)
+                        for action in ErrorAction
+                    }
                 session_metadata = gr.Markdown(visible=False)
-                gr.Markdown(
-                    "Piano rolls · 4 bars · sixteenth-note resolution · color intensity follows velocity"
-                )
-                with gr.Row(elem_id="variant-grid") as variant_grid:
-                    cards = [_build_card(gr, slot) for slot in VariantSlot.SLOT_IDS]
+                with gr.Column() as batch_cards:
+                    gr.Markdown(
+                        "Piano rolls · 4 bars · sixteenth-note resolution · color intensity follows velocity"
+                    )
+                    with gr.Row(elem_id="variant-grid") as variant_grid:
+                        cards = [_build_card(gr, slot) for slot in VariantSlot.SLOT_IDS]
                 accounting = gr.Markdown(
                     "Cost unavailable", elem_classes=["accounting"]
                 )
-                batch_error = gr.Markdown(visible=False, elem_classes=["batch-error"])
 
         card_outputs = [
             card[name]
@@ -1271,7 +1347,10 @@ def create_app(
             active_session,
             notice,
             accounting,
-            batch_error,
+            batch_cards,
+            error_card,
+            error_text,
+            *error_buttons.values(),
             generate,
         ]
 
@@ -1311,6 +1390,51 @@ def create_app(
             api_visibility="private",
             show_progress="full",
             show_progress_on=variant_grid,
+        )
+        generate_again = error_buttons[ErrorAction.GENERATE_AGAIN]
+        generate_again.click(
+            # The request uses the form, so show it even if History is open.
+            lambda: gr.Tabs(selected="generate"),
+            None,
+            tabs,
+            api_visibility="private",
+            queue=False,
+        )
+        generate_again_handle = generate_again.click(
+            generate_event,
+            generation_inputs,
+            app_outputs,
+            concurrency_limit=1,
+            concurrency_id="generation",
+            api_visibility="private",
+            show_progress="full",
+            show_progress_on=variant_grid,
+        )
+        error_buttons[ErrorAction.OPEN_SETTINGS].click(
+            lambda: (
+                gr.Tabs(selected="settings"),
+                _update(visible=False),
+                _update(open=True),
+            ),
+            None,
+            [tabs, results, api_keys],
+            api_visibility="private",
+            queue=False,
+        )
+        error_buttons[ErrorAction.CHANGE_MODEL].click(
+            lambda: (gr.Tabs(selected="generate"), _update(open=True)),
+            None,
+            [tabs, advanced_settings],
+            api_visibility="private",
+            queue=False,
+        ).then(
+            fn=None,
+            js="""() => {
+                document.querySelector("#model-controls")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                return [];
+            }""",
+            api_visibility="private",
         )
         favorite_outputs = [
             favorite_choice,
@@ -1517,7 +1641,11 @@ def create_app(
             [history_choice, *favorite_outputs],
             api_visibility="private",
         )
-        for handle in (generate_event_handle, prompt_event_handle):
+        for handle in (
+            generate_event_handle,
+            prompt_event_handle,
+            generate_again_handle,
+        ):
             handle.then(
                 refresh_library,
                 [

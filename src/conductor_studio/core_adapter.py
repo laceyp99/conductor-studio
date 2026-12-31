@@ -15,8 +15,16 @@ from conductor_core import playback
 from conductor_core.config import ProviderCredentials
 from conductor_core.models import Loop
 
+from .errors import failure_message
 from .logs import tracebacks_enabled
-from .models import AudioState, ErrorCategory, FailureInfo, MidiState, SessionManifest
+from .models import (
+    AudioState,
+    ErrorCategory,
+    FailureCode,
+    FailureInfo,
+    MidiState,
+    SessionManifest,
+)
 from .storage import SessionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,17 +44,14 @@ _OUTPUT_TOKEN_LIMIT = "output token limit"
 # Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _MIDI_FAILED = "midi_failed"
-_NO_TOOL_CALL = (
-    "The model did not call the MIDI tool, so no variations were returned. "
-    "Generating again may succeed."
-)
-_OUT_OF_TOKENS = (
-    "The model hit its output token limit before finishing all variations. "
-    "Lower or turn off thinking, or choose a model with a larger output limit."
-)
-_BAD_VARIATIONS = (
-    "The model's response did not contain the requested number of valid "
-    "variations. Generating again may succeed."
+# Subclasses come before the classes they extend.
+_PROVIDER_CODES = (
+    (conductor_core.ProviderAuthenticationError, FailureCode.AUTHENTICATION),
+    (conductor_core.ProviderRateLimitError, FailureCode.RATE_LIMIT),
+    (conductor_core.ProviderTimeoutError, FailureCode.TIMEOUT),
+    (conductor_core.ProviderConnectionError, FailureCode.CONNECTION),
+    (conductor_core.ProviderContextLengthError, FailureCode.CONTEXT_LENGTH),
+    (conductor_core.ProviderError, FailureCode.REQUEST),
 )
 # Logged diagnostics must not expose local paths. Quoted text holding a path
 # separator covers subprocess arguments and other quoted paths; slashes inside
@@ -204,25 +209,30 @@ def diagnostic(error: BaseException) -> str:
     return f"{type(error).__name__}: {_safe(_path_free(error), 1000)}"
 
 
-def _failure(error: BaseException) -> AdapterFailure:
-    name, detail = type(error).__name__.lower(), str(error).lower()
-    if isinstance(error, conductor_core.ProviderContextLengthError):
-        category, message = (
-            ErrorCategory.PROVIDER,
-            "The model ran out of context before finishing all variations. "
-            "Lower or turn off thinking, choose a model with a larger context, "
-            "or set a larger Ollama context window.",
-        )
-    elif isinstance(error, conductor_core.ProviderResponseError):
-        # The provider answered, but without usable music; a new request may work.
-        category = ErrorCategory.VALIDATION
+def _provider_code(error: conductor_core.ProviderError) -> FailureCode:
+    if isinstance(error, conductor_core.ProviderResponseError):
+        detail = str(error).lower()
         if _OUTPUT_TOKEN_LIMIT in detail:
-            message = _OUT_OF_TOKENS
-        elif _MISSING_TOOL_CALL in detail:
-            message = _NO_TOOL_CALL
-        else:
-            message = _BAD_VARIATIONS
-    elif isinstance(error, conductor_core.ProviderError) or any(
+            return FailureCode.OUTPUT_LIMIT
+        if _MISSING_TOOL_CALL in detail:
+            return FailureCode.NO_TOOL_CALL
+        return FailureCode.BAD_RESPONSE
+    return next(code for kind, code in _PROVIDER_CODES if isinstance(error, kind))
+
+
+def _failure(error: BaseException, provider: str) -> AdapterFailure:
+    name, detail = type(error).__name__.lower(), str(error).lower()
+    code = None
+    if isinstance(error, conductor_core.ProviderError):
+        code = _provider_code(error)
+        # A response error means the provider answered, but without usable music.
+        category = (
+            ErrorCategory.VALIDATION
+            if isinstance(error, conductor_core.ProviderResponseError)
+            else ErrorCategory.PROVIDER
+        )
+        message = failure_message(code, provider)
+    elif any(
         x in name or x in detail
         for x in (
             "credential",
@@ -237,13 +247,13 @@ def _failure(error: BaseException) -> AdapterFailure:
     elif isinstance(error, ValueError) and _MIDI_FAILED in detail:
         category, message = ErrorCategory.MIDI, "MIDI processing failed."
     elif isinstance(error, ValueError) and _WRONG_COUNT in detail:
-        category, message = ErrorCategory.VALIDATION, _BAD_VARIATIONS
+        category, code = ErrorCategory.VALIDATION, FailureCode.BAD_RESPONSE
+        message = failure_message(code, provider)
     elif isinstance(error, TypeError):
         # A TypeError is a Studio, Core, or dependency bug, not a settings problem.
         category, message = (
             ErrorCategory.CORE,
-            "Studio or Conductor Core hit an internal error. "
-            "Check the terminal for details.",
+            "Studio or Conductor Core hit an internal error.",
         )
     elif isinstance(error, ValueError):
         category, message = (
@@ -262,7 +272,7 @@ def _failure(error: BaseException) -> AdapterFailure:
     else:
         category, message = ErrorCategory.UNKNOWN, "Generation failed."
     return AdapterFailure(
-        FailureInfo(category=category, message=message), diagnostic(error)
+        FailureInfo(category=category, message=message, code=code), diagnostic(error)
     )
 
 
@@ -441,7 +451,9 @@ class CoreAdapter:
             return self.normalize_result(result, count)
         except Exception as error:
             # A rejected result still came from a charged request; keep its usage.
-            outcome = replace(_failure(error), **_accounting(result))
+            outcome = replace(
+                _failure(error, manifest.settings.provider), **_accounting(result)
+            )
             self.last_diagnostic = outcome.diagnostic
             # Log only the redacted diagnostic, never request payloads.
             _LOGGER.warning(

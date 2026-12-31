@@ -13,9 +13,12 @@
   notes.
 - Retry missing or failed audio previews from saved MIDI without another
   provider request.
+- Failed generations explain what went wrong and offer one button for the next
+  step, such as opening Settings after a rejected key.
 - Browse setup, usage, storage and development guides in [MkDocs](docs/index.md).
 
 ### Compatibility
 
 - Existing four-variation sessions keep their original format. Earlier
-  versions of Studio may reject sessions with other variation counts.
+  versions of Studio may reject sessions with other variation counts, or
+  sessions with a generation or audio failure saved by this version.

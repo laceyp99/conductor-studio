@@ -58,6 +58,20 @@ class ErrorCategory(StrEnum):
     UNKNOWN = "unknown"
 
 
+class FailureCode(StrEnum):
+    """A specific generation failure; ``errors.py`` maps each to text and a button."""
+
+    AUTHENTICATION = "authentication"
+    RATE_LIMIT = "rate_limit"
+    TIMEOUT = "timeout"
+    CONNECTION = "connection"
+    REQUEST = "request"
+    CONTEXT_LENGTH = "context_length"
+    OUTPUT_LIMIT = "output_limit"
+    NO_TOOL_CALL = "no_tool_call"
+    BAD_RESPONSE = "bad_response"
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -170,6 +184,8 @@ class FailureInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: ErrorCategory
     message: str
+    # Missing from failures with no specific cause and from older manifests.
+    code: FailureCode | None = None
 
     @field_validator("message")
     @classmethod

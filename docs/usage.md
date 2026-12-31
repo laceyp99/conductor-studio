@@ -12,7 +12,7 @@ flowchart LR
     B --> C{How many variations were saved?}
     C -->|All| D[Show MIDI downloads]
     C -->|Some| F[Show saved downloads and mark failed slots]
-    C -->|None| E[Show one batch error]
+    C -->|None| E[Show one error with a next step]
 ```
 
 Cards share progress. Downloads appear together, even if individual loops
@@ -21,6 +21,20 @@ cover the whole batch. If a variation cannot be saved, or the model returns
 fewer than you asked for, the affected cards show **Failed**.
 Saved variations keep their original numbers and remain available for download
 and audio rendering. Studio does not repeat the request.
+
+If the whole batch fails, one error replaces the cards. It says what happened
+and offers a button for the next step:
+
+| Button | Shown for | What it does |
+| --- | --- | --- |
+| **Open Settings** | A missing or rejected key, an unreachable Ollama host, or a model that is not ready | Opens Settings and the API key fields |
+| **Generate again** | Timeouts, rate limits, lost connections and unusable replies | Sends one new request with the current form settings, which may incur another charge |
+| **Change model settings** | A model that ran out of context or output tokens | Returns to the model controls |
+
+Studio never presses a button for you. Storage and internal errors have no
+button, because another request would not fix them. Sessions opened from
+History do not offer **Generate again**. The terminal running Studio has the
+full redacted error.
 
 Each session keeps its original settings. Generating again creates a new
 session and may incur another charge. Studio has no seed control for

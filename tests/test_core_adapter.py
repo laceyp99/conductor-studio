@@ -329,7 +329,7 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
         (
             ProviderRequestError("Anthropic", "overloaded", operation="request"),
             ErrorCategory.PROVIDER,
-            "Provider request failed",
+            "could not complete the request",
         ),
         (
             ValueError("Unsupported OpenAI reasoning effort: max"),
