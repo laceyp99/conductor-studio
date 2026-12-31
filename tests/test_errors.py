@@ -2,6 +2,8 @@
 
 import conductor_core
 import pytest
+from conductor_core.providers._output import validate_output
+from conductor_core.providers._variations import VariationCollection
 
 from conductor_studio.app import (
     StudioController,
@@ -77,6 +79,82 @@ def test_output_limit_points_at_model_settings(tmp_path):
     )
     view = describe_failure(*_fail(tmp_path, error), can_generate=True)
     assert view.action is ErrorAction.CHANGE_MODEL
+
+
+class _SdkError(Exception):
+    """Stands in for a provider SDK error, which Core keeps as the cause."""
+
+    def __init__(self, **fields):
+        super().__init__("sdk")
+        self.__dict__.update(fields)
+
+
+def _wrapped(kind, provider, message="rejected", **fields):
+    error = getattr(conductor_core, f"Provider{kind}Error")(provider, message)
+    error.__cause__ = _SdkError(**fields)
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "message", "action"),
+    [
+        (
+            _wrapped("Request", "OpenRouter", status_code=402),
+            "out of credit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (_wrapped("Request", "Google", code=402), "credit", ErrorAction.OPEN_SETTINGS),
+        (
+            _wrapped("RateLimit", "OpenAI", status_code=429, type="insufficient_quota"),
+            "out of credit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped(
+                "Request",
+                "Anthropic",
+                "Your credit balance is too low to access the API.",
+                status_code=400,
+            ),
+            "out of credit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped("RateLimit", "OpenAI", status_code=429, type="requests"),
+            "limiting requests",
+            ErrorAction.GENERATE_AGAIN,
+        ),
+        (
+            _wrapped("Request", "OpenRouter", status_code=403),
+            "rejected the API key",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped("Request", "OpenRouter", status_code=500),
+            "could not complete",
+            ErrorAction.GENERATE_AGAIN,
+        ),
+    ],
+)
+def test_account_problems_lead_to_settings(tmp_path, error, message, action):
+    failure, settings = _fail(tmp_path, error, error.provider)
+    view = describe_failure(failure, settings, can_generate=True)
+    assert message in view.message
+    assert view.action is action
+
+
+@pytest.mark.parametrize(
+    ("reply", "action"),
+    [
+        ('{"variations": [{"Bar_1": {"num"', ErrorAction.CHANGE_MODEL),
+        ('{"variations": 1}', ErrorAction.GENERATE_AGAIN),
+    ],
+)
+def test_only_a_reply_cut_off_partway_blames_the_output_limit(tmp_path, reply, action):
+    with pytest.raises(conductor_core.ProviderResponseError) as caught:
+        validate_output("Anthropic", VariationCollection, reply)
+    view = describe_failure(*_fail(tmp_path, caught.value), can_generate=True)
+    assert view.action is action
 
 
 def test_reopened_session_never_offers_a_new_request(tmp_path):

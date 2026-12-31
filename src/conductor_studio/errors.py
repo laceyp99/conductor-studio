@@ -42,6 +42,12 @@ _ERRORS: dict[FailureCode, ErrorView] = {
         "plan and credit.",
         ErrorAction.GENERATE_AGAIN,
     ),
+    FailureCode.OUT_OF_CREDIT: ErrorView(
+        "Your {provider} account is out of credit or over its spending limit.",
+        "Check your API balance with the provider, or switch to a key that has "
+        "credit, then generate again.",
+        ErrorAction.OPEN_SETTINGS,
+    ),
     FailureCode.TIMEOUT: ErrorView(
         "{provider} took too long to answer.",
         "Generating again may succeed.",

@@ -63,6 +63,7 @@ class FailureCode(StrEnum):
 
     AUTHENTICATION = "authentication"
     RATE_LIMIT = "rate_limit"
+    OUT_OF_CREDIT = "out_of_credit"
     TIMEOUT = "timeout"
     CONNECTION = "connection"
     REQUEST = "request"

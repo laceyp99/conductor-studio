@@ -41,6 +41,20 @@ _SECRETS = (
 _MISSING_TOOL_CALL = "did not call"
 # Core ProviderResponseError text for a reply cut off by the output token cap.
 _OUTPUT_TOKEN_LIMIT = "output token limit"
+# Pydantic's text for JSON that stops partway. Core drops the provider's own
+# "hit the output limit" flag, so a reply cut off mid-JSON is the sign of it.
+_CUT_OFF_REPLY = "eof while parsing"
+# OpenAI reports spent balances and limits as rate limits with these codes.
+_OUT_OF_CREDIT_CODES = {
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "organization_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "api_key_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+}
+# Anthropic can also report an empty balance as a plain bad request.
+_LOW_CREDIT = "credit balance is too low"
 # Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _MIDI_FAILED = "midi_failed"
@@ -209,14 +223,39 @@ def diagnostic(error: BaseException) -> str:
     return f"{type(error).__name__}: {_safe(_path_free(error), 1000)}"
 
 
+def _http_status(error: BaseException) -> int | None:
+    """Return the HTTP status on the SDK error that Core wrapped, if any."""
+    cause = error.__cause__
+    # Google's SDK calls the status ``code``; the others use ``status_code``.
+    for name in ("status_code", "code"):
+        if isinstance(value := getattr(cause, name, None), int):
+            return value
+    return None
+
+
+def _out_of_credit(error: conductor_core.ProviderError) -> bool:
+    cause = error.__cause__
+    return (
+        _http_status(error) == 402
+        or str(getattr(cause, "code", None)) in _OUT_OF_CREDIT_CODES
+        or str(getattr(cause, "type", None)) in _OUT_OF_CREDIT_CODES
+        or _LOW_CREDIT in str(error).lower()
+    )
+
+
 def _provider_code(error: conductor_core.ProviderError) -> FailureCode:
     if isinstance(error, conductor_core.ProviderResponseError):
         detail = str(error).lower()
-        if _OUTPUT_TOKEN_LIMIT in detail:
+        if _OUTPUT_TOKEN_LIMIT in detail or _CUT_OFF_REPLY in detail:
             return FailureCode.OUTPUT_LIMIT
         if _MISSING_TOOL_CALL in detail:
             return FailureCode.NO_TOOL_CALL
         return FailureCode.BAD_RESPONSE
+    if _out_of_credit(error):
+        return FailureCode.OUT_OF_CREDIT
+    # Core already treats a 403 from Google and Ollama as an access problem.
+    if error.provider == "OpenRouter" and _http_status(error) == 403:
+        return FailureCode.AUTHENTICATION
     return next(code for kind, code in _PROVIDER_CODES if isinstance(error, kind))
 
 
