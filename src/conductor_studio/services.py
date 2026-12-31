@@ -209,13 +209,20 @@ class StudioService:
                     total_tokens=result.total_tokens,
                     failure=None,
                 )
-                for index in result.failed_indexes:
-                    data["slots"][index].update(
-                        state="failed",
-                        progress=None,
-                        finished_at=moment,
-                        warnings=["Core could not save this variation."],
-                    )
+                for indexes, warning in (
+                    (result.failed_indexes, "Core could not save this variation."),
+                    (
+                        result.missing_indexes,
+                        "The model did not return this variation.",
+                    ),
+                ):
+                    for index in indexes:
+                        data["slots"][index].update(
+                            state="failed",
+                            progress=None,
+                            finished_at=moment,
+                            warnings=[warning],
+                        )
                 for item in result.items:
                     slot = data["slots"][item.index]
                     slot.update(
@@ -226,7 +233,11 @@ class StudioService:
                     )
                     slot["artifacts"]["midi"] = item.midi_path
                     slot["warnings"] = list(item.warnings)
-                data["status"] = "partial" if result.failed_indexes else "completed"
+                data["status"] = (
+                    "partial"
+                    if result.failed_indexes or result.missing_indexes
+                    else "completed"
+                )
                 data["updated_at"] = moment
 
             saved = self.store.save(self._changed(current, change))
@@ -389,8 +400,7 @@ class StudioService:
                 return None
             if (
                 not isinstance(outcome, NormalizedBatchResult)
-                or len(outcome.items) + len(outcome.failed_indexes)
-                != manifest.settings.variation_count
+                or len(outcome.generation_ids) != manifest.settings.variation_count
             ):
                 self._failure(
                     session_id,
