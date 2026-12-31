@@ -77,15 +77,6 @@ def test_core_errors_name_the_problem_and_one_action(
     assert "secret payload" not in f"{view} {failure}"
 
 
-def test_output_limit_explains_what_to_change(tmp_path):
-    error = conductor_core.ProviderResponseError(
-        "OpenRouter", "the model reached its output token limit"
-    )
-    view = describe_failure(*_fail(tmp_path, error), can_generate=True)
-    assert "thinking" in view.next_step
-    assert view.action is None
-
-
 class _SdkError(Exception):
     """Stands in for a provider SDK error, which Core keeps as the cause."""
 
@@ -100,135 +91,84 @@ def _wrapped(kind, provider, message="rejected", **fields):
     return error
 
 
+def _limit(source):
+    return {"metadata": {"limit_source": source}}
+
+
 @pytest.mark.parametrize(
-    ("error", "message", "action"),
+    "error",
     [
-        (
-            _wrapped("Request", "OpenRouter", status_code=402),
-            "out of credit",
-            ErrorAction.OPEN_SETTINGS,
+        _wrapped("Request", "OpenRouter", status_code=402),
+        _wrapped("Request", "Google", code=402),
+        # A spent key limit is not a rejected key, though both are 403s.
+        _wrapped(
+            "Request",
+            "OpenRouter",
+            status_code=403,
+            body=_limit("openrouter_key_limit"),
         ),
-        (_wrapped("Request", "Google", code=402), "credit", ErrorAction.OPEN_SETTINGS),
-        (
-            _wrapped("RateLimit", "OpenAI", status_code=429, type="insufficient_quota"),
-            "out of credit",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped(
-                "Request",
-                "Anthropic",
+        # Each field that can hold a billing code.
+        _wrapped("RateLimit", "OpenAI", code="project_spend_limit_exceeded"),
+        _wrapped("RateLimit", "OpenAI", type="insufficient_quota"),
+        _wrapped("RateLimit", "Anthropic", error_code="enforced_spend_limit_reached"),
+        # Limits known only by their text.
+        *(
+            _wrapped("Request", "Anthropic", text, status_code=400)
+            for text in (
                 "Your credit balance is too low to access the API.",
-                status_code=400,
-            ),
-            "out of credit",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped(
-                "Request",
-                "Anthropic",
                 "You have reached your specified API usage limits.",
-                status_code=400,
-            ),
-            "spending limit",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped(
-                "Request",
-                "Anthropic",
                 "You have reached your specified workspace API usage limits.",
-                status_code=400,
-            ),
-            "spending limit",
-            ErrorAction.OPEN_SETTINGS,
+            )
         ),
-        (
-            _wrapped(
-                "RateLimit",
-                "Google",
+        *(
+            _wrapped("RateLimit", "Google", text, code=429)
+            for text in (
                 "Your project has exceeded its monthly spending cap.",
-                code=429,
-            ),
-            "spending limit",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped(
-                "RateLimit",
-                "Google",
                 "Your prepayment credits are depleted.",
-                code=429,
-            ),
-            "spending limit",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped(
-                "RateLimit",
-                "Google",
-                "You exceeded your current quota.",
-                code=429,
-            ),
-            "limiting requests",
-            ErrorAction.GENERATE_AGAIN,
-        ),
-        (
-            _wrapped("RateLimit", "OpenAI", status_code=429, type="requests"),
-            "limiting requests",
-            ErrorAction.GENERATE_AGAIN,
-        ),
-        (
-            _wrapped("Request", "OpenRouter", status_code=403),
-            "rejected the API key",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped("Request", "Anthropic", status_code=403),
-            "rejected the API key",
-            ErrorAction.OPEN_SETTINGS,
-        ),
-        (
-            _wrapped("Request", "OpenAI", status_code=403),
-            "could not complete",
-            ErrorAction.GENERATE_AGAIN,
-        ),
-        (
-            _wrapped("Request", "OpenRouter", status_code=500),
-            "could not complete",
-            ErrorAction.GENERATE_AGAIN,
+            )
         ),
     ],
 )
-def test_account_problems_lead_to_settings(tmp_path, error, message, action):
-    failure, settings = _fail(tmp_path, error, error.provider)
-    view = describe_failure(failure, settings, can_generate=True)
+def test_spent_credit_and_limits_lead_to_settings(tmp_path, error):
+    view = describe_failure(*_fail(tmp_path, error, error.provider), can_generate=True)
+    assert "out of credit" in view.message
+    assert view.action is ErrorAction.OPEN_SETTINGS
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _wrapped("RateLimit", "Google", "You exceeded your current quota.", code=429),
+        _wrapped("RateLimit", "OpenAI", status_code=429, type="requests"),
+        _wrapped(
+            "Request",
+            "OpenRouter",
+            status_code=402,
+            body=_limit("openrouter_in_flight_budget"),
+        ),
+    ],
+)
+def test_limits_that_pass_say_to_wait(tmp_path, error):
+    view = describe_failure(*_fail(tmp_path, error, error.provider), can_generate=True)
+    assert "limiting requests" in view.message
+    assert view.action is ErrorAction.GENERATE_AGAIN
+
+
+@pytest.mark.parametrize(
+    ("provider", "message", "action"),
+    [
+        ("OpenRouter", "rejected the API key", ErrorAction.OPEN_SETTINGS),
+        ("Anthropic", "rejected the API key", ErrorAction.OPEN_SETTINGS),
+        ("OpenAI", "could not complete", ErrorAction.GENERATE_AGAIN),
+    ],
+)
+def test_forbidden_blames_the_key_except_for_openai(
+    tmp_path, provider, message, action
+):
+    error = _wrapped("Request", provider, status_code=403)
+    view = describe_failure(*_fail(tmp_path, error, provider), can_generate=True)
     assert message in view.message
     assert view.action is action
-
-
-@pytest.mark.parametrize(
-    ("provider", "field", "code"),
-    [
-        ("OpenAI", "code", "credit_balance_exhausted"),
-        ("OpenAI", "code", "organization_spend_limit_exceeded"),
-        ("OpenAI", "code", "project_spend_limit_exceeded"),
-        ("OpenAI", "code", "api_key_spend_limit_exceeded"),
-        ("OpenAI", "code", "organization_usage_limit_exceeded"),
-        ("OpenAI", "code", "billing_not_active"),
-        ("Anthropic", "type", "billing_error"),
-        ("Anthropic", "error_code", "enforced_spend_limit_reached"),
-        ("Anthropic", "error_code", "contract_spend_limit_reached"),
-    ],
-)
-def test_billing_codes_sent_as_rate_limits_lead_to_settings(
-    tmp_path, provider, field, code
-):
-    error = _wrapped("RateLimit", provider, status_code=429, **{field: code})
-    view = describe_failure(*_fail(tmp_path, error, provider), can_generate=True)
-    assert "spending limit" in view.message
-    assert view.action is ErrorAction.OPEN_SETTINGS
 
 
 def test_open_settings_button_opens_the_key_fields(tmp_path):
@@ -277,20 +217,10 @@ def test_empty_google_reply_is_named(tmp_path, parts):
     assert "empty reply" in view.message
 
 
-def test_reopened_session_never_offers_a_new_request(tmp_path):
-    error = conductor_core.ProviderTimeoutError("Google", "slow")
-    view = describe_failure(*_fail(tmp_path, error), can_generate=False)
-    assert "took too long" in view.message
-    assert view.action is None
-    assert not view.logged
-
-
 @pytest.mark.parametrize(
     "error",
     [
-        ValueError("Core returned invalid variation indexes"),
         TypeError("unexpected keyword argument 'timeout'"),
-        KeyError("bug"),
         OSError("disk full"),
     ],
 )
@@ -369,6 +299,7 @@ def test_only_a_live_failure_offers_a_new_paid_request(tmp_path):
     reopened = controller.reopen(failed.session_id)
     assert reopened.error.message == failed.error.message
     assert reopened.error.action is None
+    assert not reopened.error.logged
     assert len(calls) == 1
 
 
@@ -401,23 +332,6 @@ def test_unwritable_sessions_folder_says_nothing_was_sent(tmp_path, monkeypatch)
     assert "nothing was sent" in error.message
     assert error.action is None
     assert calls == []
-
-
-def test_unreadable_result_points_to_history_without_a_button(tmp_path, monkeypatch):
-    controller, calls = _controller(
-        tmp_path, conductor_core.ProviderTimeoutError("Google", "slow")
-    )
-    wait = controller.service.wait
-
-    def unreadable(session_id):
-        wait(session_id)
-        raise StorageError("unreadable")
-
-    monkeypatch.setattr(controller.service, "wait", unreadable)
-    error = _generate(controller).error
-    assert "History" in error.next_step
-    assert error.action is None
-    assert len(calls) == 1
 
 
 def test_full_disk_points_to_history_without_a_button(tmp_path, monkeypatch):

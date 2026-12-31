@@ -76,6 +76,14 @@ _OUT_OF_CREDIT_TEXT = (
     "monthly spending cap",
     "prepayment credits are depleted",
 )
+# OpenRouter names the limit behind a 402 or 403. The first is credit briefly on
+# hold for recent requests, so waiting fixes it. The rest are spent budgets.
+_OPENROUTER_ON_HOLD = "openrouter_in_flight_budget"
+_OPENROUTER_BUDGETS = (
+    "openrouter_key_limit",
+    "openrouter_guardrail_budget",
+    "openrouter_workspace_budget",
+)
 # Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _MIDI_FAILED = "midi_failed"
@@ -254,12 +262,20 @@ def _http_status(error: BaseException) -> int | None:
     return None
 
 
+def _openrouter_limit(error: BaseException) -> object:
+    """Return the name of the OpenRouter limit that was hit, if it sent one."""
+    body = getattr(error.__cause__, "body", None)
+    metadata = body.get("metadata") if isinstance(body, dict) else None
+    return metadata.get("limit_source") if isinstance(metadata, dict) else None
+
+
 def _out_of_credit(error: conductor_core.ProviderError) -> bool:
     cause, detail = error.__cause__, str(error).lower()
     # OpenAI names the cause in ``code`` or ``type``, Anthropic in ``error_code``.
     codes = {str(getattr(cause, name, "")) for name in ("code", "type", "error_code")}
     return (
         _http_status(error) == 402
+        or _openrouter_limit(error) in _OPENROUTER_BUDGETS
         or not codes.isdisjoint(_OUT_OF_CREDIT_CODES)
         or any(text in detail for text in _OUT_OF_CREDIT_TEXT)
     )
@@ -275,6 +291,8 @@ def _provider_code(error: conductor_core.ProviderError) -> FailureCode:
         if _MISSING_TOOL_CALL in detail:
             return FailureCode.NO_TOOL_CALL
         return FailureCode.BAD_RESPONSE
+    if _openrouter_limit(error) == _OPENROUTER_ON_HOLD:
+        return FailureCode.RATE_LIMIT
     if _out_of_credit(error):
         return FailureCode.OUT_OF_CREDIT
     # Core already treats a 403 from Google and Ollama as an access problem. OpenAI
