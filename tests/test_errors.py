@@ -88,13 +88,18 @@ def test_reopened_session_never_offers_a_new_request(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "category", [ErrorCategory.CORE, ErrorCategory.STORAGE, ErrorCategory.UNKNOWN]
+    "error",
+    [
+        ValueError("Core returned invalid variation indexes"),
+        TypeError("unexpected keyword argument 'timeout'"),
+        KeyError("bug"),
+        OSError("disk full"),
+    ],
 )
-def test_errors_a_new_request_cannot_fix_offer_no_button(category):
-    failure = FailureInfo(category=category, message="It broke.")
-    view = describe_failure(failure, _manifest().settings, can_generate=True)
-    assert view.message == "It broke."
-    assert view.action is None
+def test_errors_without_a_known_cause_offer_no_button(tmp_path, error):
+    failed = _generate(_controller(tmp_path, error)[0])
+    assert failed.error.message
+    assert failed.error.action is None
 
 
 def test_failure_saved_before_codes_still_loads_with_its_message():
@@ -206,6 +211,29 @@ def test_unreadable_result_points_to_history_without_a_button(tmp_path, monkeypa
         raise StorageError("unreadable")
 
     monkeypatch.setattr(controller.service, "wait", unreadable)
+    error = _generate(controller).error
+    assert "History" in error.next_step
+    assert error.action is None
+    assert len(calls) == 1
+
+
+def test_full_disk_points_to_history_without_a_button(tmp_path, monkeypatch):
+    controller, calls = _controller(
+        tmp_path, conductor_core.ProviderTimeoutError("Google", "slow")
+    )
+
+    store = controller.service.store
+    create = store.create
+
+    def full(manifest):
+        raise OSError("No space left on device")
+
+    def create_then_fill_disk(manifest):
+        created = create(manifest)
+        monkeypatch.setattr(store, "save", full)
+        return created
+
+    monkeypatch.setattr(store, "create", create_then_fill_disk)
     error = _generate(controller).error
     assert "History" in error.next_step
     assert error.action is None

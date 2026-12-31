@@ -471,7 +471,11 @@ class StudioController:
             if latest != shown:
                 shown = latest
                 yield self._view(shown, enabled=False)
-        yield self._view(self.service.wait(session_id), enabled=True, can_generate=True)
+        final = self.service.wait(session_id)
+        if not final.terminal:
+            # Neither the result nor its failure could be saved.
+            raise StorageError("session ended without a saved result")
+        yield self._view(final, enabled=True, can_generate=True)
 
     def generate(
         self,

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .models import ErrorCategory, FailureCode, FailureInfo, SessionSettings
+from .models import FailureCode, FailureInfo, SessionSettings
 
 
 class ErrorAction(StrEnum):
@@ -92,14 +92,6 @@ _OLLAMA_ERRORS: dict[FailureCode, ErrorView] = {
         ErrorAction.OPEN_SETTINGS,
     ),
 }
-# A new paid request cannot fix a bug or a full disk, and an interrupted
-# session is only ever seen from History.
-_NO_ACTION = {
-    ErrorCategory.CORE,
-    ErrorCategory.STORAGE,
-    ErrorCategory.INTERRUPTED,
-    ErrorCategory.UNKNOWN,
-}
 
 GENERATION_RUNNING = ErrorView(
     "Another generation is running.",
@@ -159,8 +151,8 @@ def describe_failure(
         message = view.message.format(provider=settings.provider)
         next_step, action = view.next_step, view.action
     else:
-        message, next_step = failure.message, ""
-        action = None if failure.category in _NO_ACTION else ErrorAction.GENERATE_AGAIN
+        # No known cause, so nothing says a new paid request would help.
+        message, next_step, action = failure.message, "", None
     if action is ErrorAction.GENERATE_AGAIN and not can_generate:
         action = None
     # A reopened session's log may belong to a terminal that is long closed.

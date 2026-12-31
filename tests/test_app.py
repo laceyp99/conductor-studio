@@ -377,6 +377,8 @@ def test_session_controls_visible_cards_and_clears_unused_media(count):
 
         def wait(self, session_id):
             assert session_id == self.created.session_id
+            for slot in self.created.slots:
+                slot.state = SlotState.FAILED
             return self.created
 
     service = Service()
