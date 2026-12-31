@@ -9,6 +9,7 @@ from conductor_studio.app import (
     StudioController,
     _view_for_manifest,
     _view_values,
+    create_app,
 )
 from conductor_studio.catalog import ModelCatalog
 from conductor_studio.core_adapter import CoreAdapter
@@ -121,6 +122,16 @@ def _wrapped(kind, provider, message="rejected", **fields):
             ErrorAction.OPEN_SETTINGS,
         ),
         (
+            _wrapped(
+                "Request",
+                "Anthropic",
+                "You have reached your specified API usage limits.",
+                status_code=400,
+            ),
+            "spending limit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
             _wrapped("RateLimit", "OpenAI", status_code=429, type="requests"),
             "limiting requests",
             ErrorAction.GENERATE_AGAIN,
@@ -152,6 +163,44 @@ def test_account_problems_lead_to_settings(tmp_path, error, message, action):
     view = describe_failure(failure, settings, can_generate=True)
     assert message in view.message
     assert view.action is action
+
+
+@pytest.mark.parametrize(
+    ("provider", "field", "code"),
+    [
+        ("OpenAI", "code", "credit_balance_exhausted"),
+        ("OpenAI", "code", "organization_spend_limit_exceeded"),
+        ("OpenAI", "code", "project_spend_limit_exceeded"),
+        ("OpenAI", "code", "api_key_spend_limit_exceeded"),
+        ("OpenAI", "code", "organization_usage_limit_exceeded"),
+        ("OpenAI", "code", "billing_not_active"),
+        ("Anthropic", "type", "billing_error"),
+        ("Anthropic", "error_code", "enforced_spend_limit_reached"),
+        ("Anthropic", "error_code", "contract_spend_limit_reached"),
+    ],
+)
+def test_billing_codes_sent_as_rate_limits_lead_to_settings(
+    tmp_path, provider, field, code
+):
+    error = _wrapped("RateLimit", provider, status_code=429, **{field: code})
+    view = describe_failure(*_fail(tmp_path, error, provider), can_generate=True)
+    assert "spending limit" in view.message
+    assert view.action is ErrorAction.OPEN_SETTINGS
+
+
+def test_open_settings_button_opens_the_key_fields(tmp_path):
+    controller, _ = _controller(tmp_path, None)
+    app = create_app(controller.service, controller.catalog, controller.credentials)
+    (button,) = (
+        key
+        for key, block in app.blocks.items()
+        if getattr(block, "value", None) == ErrorAction.OPEN_SETTINGS
+    )
+    (handler,) = (fn for fn in app.fns.values() if (button, "click") in fn.targets)
+    tabs, _, api_keys = handler.fn()
+    assert tabs.selected == "settings"
+    assert api_keys["open"] is True
+    assert handler.outputs[2].label == "Change API keys"
 
 
 @pytest.mark.parametrize(

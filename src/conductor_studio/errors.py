@@ -44,8 +44,8 @@ _ERRORS: dict[FailureCode, ErrorView] = {
     ),
     FailureCode.OUT_OF_CREDIT: ErrorView(
         "Your {provider} account is out of credit or over its spending limit.",
-        "Check your API balance with the provider, or switch to a key that has "
-        "credit, then generate again.",
+        "Check your API balance and limits with the provider, or switch to another "
+        "key, then generate again.",
         ErrorAction.OPEN_SETTINGS,
     ),
     FailureCode.TIMEOUT: ErrorView(

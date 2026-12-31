@@ -27,7 +27,7 @@ and offers a button for the next step:
 
 | Button | Shown for | What it does |
 | --- | --- | --- |
-| **Open Settings** | A missing or rejected key, an account that is out of credit, an Ollama host that is unreachable or refuses access, or a model that is not ready | Opens Settings and the API key fields |
+| **Open Settings** | A missing or rejected key, an account that is out of credit or over its spending limit, an Ollama host that is unreachable or refuses access, or a model that is not ready | Opens Settings and the API key fields |
 | **Generate again** | Timeouts, rate limits, lost connections and unusable replies | Sends one new request with the current form settings, which may incur another charge |
 | **Change model settings** | A model that ran out of context or output tokens | Returns to the model controls |
 

@@ -44,7 +44,8 @@ _OUTPUT_TOKEN_LIMIT = "output token limit"
 # Pydantic's text for JSON that stops partway. Core drops the provider's own
 # "hit the output limit" flag, so a reply cut off mid-JSON is the sign of it.
 _CUT_OFF_REPLY = "eof while parsing"
-# OpenAI reports spent balances and limits as rate limits with these codes.
+# Codes for spent balances, reached spending limits and inactive billing. OpenAI
+# and Anthropic send most of them as rate limits, which waiting would not fix.
 _OUT_OF_CREDIT_CODES = {
     "insufficient_quota",
     "credit_balance_exhausted",
@@ -52,9 +53,13 @@ _OUT_OF_CREDIT_CODES = {
     "project_spend_limit_exceeded",
     "api_key_spend_limit_exceeded",
     "organization_usage_limit_exceeded",
+    "billing_not_active",
+    "billing_error",
+    "enforced_spend_limit_reached",
+    "contract_spend_limit_reached",
 }
-# Anthropic can also report an empty balance as a plain bad request.
-_LOW_CREDIT = "credit balance is too low"
+# Anthropic can also report these as a plain bad request, known only by its text.
+_OUT_OF_CREDIT_TEXT = ("credit balance is too low", "specified api usage limits")
 # Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _MIDI_FAILED = "midi_failed"
@@ -234,12 +239,13 @@ def _http_status(error: BaseException) -> int | None:
 
 
 def _out_of_credit(error: conductor_core.ProviderError) -> bool:
-    cause = error.__cause__
+    cause, detail = error.__cause__, str(error).lower()
+    # OpenAI names the cause in ``code`` or ``type``, Anthropic in ``error_code``.
+    codes = {str(getattr(cause, name, "")) for name in ("code", "type", "error_code")}
     return (
         _http_status(error) == 402
-        or str(getattr(cause, "code", None)) in _OUT_OF_CREDIT_CODES
-        or str(getattr(cause, "type", None)) in _OUT_OF_CREDIT_CODES
-        or _LOW_CREDIT in str(error).lower()
+        or not codes.isdisjoint(_OUT_OF_CREDIT_CODES)
+        or any(text in detail for text in _OUT_OF_CREDIT_TEXT)
     )
 
 
