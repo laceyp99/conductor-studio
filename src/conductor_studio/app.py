@@ -92,10 +92,12 @@ body { background:var(--studio-ink); }
 #favorite-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); align-items:stretch; gap:.8rem; }
 #favorite-actions > * { width:100%; min-width:0; height:auto; }
 :is(#favorite-actions, #variant-grid) .midi-action { background:#2563eb; color:#fff; }
+.midi-action::before { content:""; flex:none; width:1.1em; height:1.1em; margin-right:.45em; background:currentColor; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 20h16'/%3E%3C/svg%3E") center/contain no-repeat; }
 :is(#favorite-actions, #variant-grid) .midi-action:hover:not(:disabled) { background:#1d4ed8; }
-:is(#favorite-actions, #variant-grid) .star-action { box-shadow:inset 0 0 0 1px #d99a1c; background:color-mix(in srgb, #d99a1c 16%, transparent); color:#854d0e; }
-.dark #favorite-actions .star-action, #variant-grid .star-action { color:#ffd166; }
-:is(#favorite-actions, #variant-grid) .star-action:hover:not(:disabled) { background:color-mix(in srgb, #d99a1c 30%, transparent); }
+#variant-grid .star-action { box-shadow:inset 0 0 0 1px #d99a1c; background:transparent; color:#ffd166; }
+#variant-grid .star-action:hover:not(:disabled) { background:color-mix(in srgb, #d99a1c 20%, transparent); }
+:is(#favorite-actions, #variant-grid) .star-action.starred { box-shadow:none; background:#f5b82e; color:#2b1c00; }
+:is(#favorite-actions, #variant-grid) .star-action.starred:hover:not(:disabled) { background:#ffcb52; }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
@@ -113,7 +115,7 @@ class CardView:
     midi_path: str | None
     metadata: str
     warning: str
-    favorite_label: str
+    favorite: bool
     audio_retry_visible: bool
     favorite_enabled: bool = False
     piano_roll: Any = None
@@ -196,7 +198,7 @@ def _empty_card(slot_id: str) -> CardView:
         None,
         "Parameters will appear here.",
         "",
-        "☆ Favorite",
+        False,
         False,
     )
 
@@ -309,7 +311,7 @@ def _card_view(
         str(published["midi"]) if published.get("midi") else None,
         _slot_metadata(manifest),
         "\n".join(dict.fromkeys(warnings)),
-        "★ Favorited" if slot.favorite else "☆ Favorite",
+        slot.favorite,
         audio_retry_allowed(store, manifest.session_id, slot)
         if store is not None
         else slot.audio_retryable,
@@ -862,7 +864,8 @@ def _view_values(view: AppView) -> list[Any]:
                 card.audio_path,
                 _update(card.midi_path, visible=bool(card.midi_path)),
                 _update(
-                    card.favorite_label,
+                    "★ Favorited" if card.favorite else "☆ Favorite",
+                    elem_classes=["star-action", *(["starred"] * card.favorite)],
                     interactive=view.generate_enabled and card.favorite_enabled,
                 ),
                 _update(
@@ -1282,7 +1285,7 @@ def create_app(
                             unfavorite = gr.Button(
                                 "★ Unfavorite",
                                 interactive=False,
-                                elem_classes=["star-action"],
+                                elem_classes=["star-action", "starred"],
                             )
                             favorite_audio_retry = gr.Button(
                                 "Retry audio", visible=False

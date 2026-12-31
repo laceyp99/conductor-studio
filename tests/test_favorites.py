@@ -163,6 +163,15 @@ def test_star_persists_only_one_variation_and_refreshes_collection(favorites):
     ]
 
 
+def test_star_button_looks_different_once_favorited(favorites):
+    controller, _, _, newer = favorites
+    values = _view_values(controller.reopen(newer.session_id))
+    starred, plain = values[6], values[9 + 6]
+    assert (starred["value"], plain["value"]) == ("★ Favorited", "☆ Favorite")
+    assert "starred" in starred["elem_classes"]
+    assert "starred" not in plain["elem_classes"]
+
+
 def test_no_session_and_blank_prompt_cannot_enable_favorites(favorites):
     controller, _, _, _ = favorites
     (view,) = controller.generate(
