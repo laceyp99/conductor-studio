@@ -61,26 +61,26 @@ body { background:var(--studio-ink); }
 .thinking-toggle .info-text { order:-1; margin:0; color:var(--block-title-text-color); font-size:var(--block-title-text-size); font-weight:var(--block-title-text-weight); }
 .thinking-toggle .checkbox-container { border:1px solid var(--input-border-color); border-radius:var(--input-radius); background:var(--input-background-fill); padding:var(--input-padding); box-shadow:var(--input-shadow); cursor:pointer; }
 @media (max-width:820px) { #variant-grid { grid-template-columns:minmax(0,1fr) !important; } }
-#favorites-layout { display:flex !important; flex-direction:row !important; align-items:flex-start; gap:1rem; }
-#favorites-main { min-width:0 !important; flex:3 !important; }
-#favorites-sidebar { min-width:240px !important; flex:1 !important; flex-wrap:nowrap !important; max-height:640px; overflow-y:auto; border:1px solid var(--studio-line); border-radius:14px; padding:.7rem; }
+.library-layout { display:flex !important; flex-direction:row !important; align-items:flex-start; gap:1rem; }
+.library-main { min-width:0 !important; flex:3 !important; }
+.library-sidebar { min-width:240px !important; flex:1 !important; flex-wrap:nowrap !important; border:1px solid var(--studio-line); border-radius:14px; padding:.7rem; }
+.dark .library-sidebar { color-scheme:dark; }
+#favorites-sidebar { max-height:640px; overflow-y:auto; }
 #favorites-sidebar > * { flex-shrink:0; }
 #favorites-sidebar label { white-space:normal !important; overflow-wrap:anywhere; }
 #favorites-sidebar label:has(input:checked) { border:2px solid #91bfff !important; background:#263c59 !important; font-weight:700; }
-#history-layout { align-items:flex-start; gap:1rem; }
-#history-peek { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem; background:var(--block-background-fill); }
 #history-layout .history-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-bottom:.8rem; }
 #history-layout .history-chip { width:auto; max-width:100%; border:1px solid var(--border-color-primary); border-radius:99px; padding:.3rem .8rem; background-color:var(--block-background-fill); color:var(--body-text-color); font-size:.85rem; line-height:1.4; cursor:pointer; }
 #history-layout select.history-chip { padding-right:2.2rem; }
-#history-layout .session-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(170px,45%),1fr)); gap:.7rem; max-height:620px; overflow-y:auto; padding:3px; }
+#history-layout .session-list { display:grid; gap:.7rem; max-height:520px; overflow-y:auto; padding:3px; }
 #history-layout .variant-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; padding:3px; }
 #history-layout .loop-card { display:block; min-width:0; border:1px solid var(--border-color-primary); border-radius:10px; padding:.5rem; background:var(--block-background-fill); color:color-mix(in srgb, var(--body-text-color) 75%, transparent); font-size:.78rem; line-height:1.5; text-align:left; cursor:pointer; }
 #history-layout .loop-card:hover { border-color:#6f8fbd; }
 #history-layout [aria-pressed=true] { border-color:#91bfff; background:#263c59; color:#dbe6f5; }
 #history-layout .loop-card[aria-pressed=true] { box-shadow:0 0 0 1px #91bfff; }
 #history-layout :is(.loop-card, .history-chip):focus-visible { outline:2px solid var(--body-text-color); outline-offset:1px; }
-.loop-card svg, .card-blank { display:block; width:100%; height:64px; border-radius:5px; background:#0b0f17; fill:#91bfff; }
-.variant-strip svg, .variant-strip .card-blank { height:36px; }
+.loop-card svg, .card-blank { display:block; width:100%; height:88px; border-radius:5px; background:#1a1a2e; }
+.variant-strip svg, .variant-strip .card-blank { height:56px; }
 .card-blank { display:grid; place-items:center; color:#aeb9ca; }
 .card-model, .card-prompt { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-model { margin-top:.4rem; color:var(--body-text-color); font-size:.85rem; font-weight:700; }
@@ -89,11 +89,10 @@ body { background:var(--studio-ink); }
 .card-star { color:#a16207; white-space:nowrap; }
 .dark .card-star, [aria-pressed=true] .card-star { color:#ffd166; }
 .card-empty { grid-column:1/-1; margin:0; padding:1rem 0; color:color-mix(in srgb, var(--body-text-color) 75%, transparent); }
-@media (max-width:820px) { #history-layout { flex-direction:column !important; } #history-layout > * { width:100% !important; } #history-layout .session-grid { max-height:330px; } }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
-@media (max-width:600px) { #favorites-layout { flex-direction:column-reverse !important; } #favorites-sidebar { width:100% !important; max-height:210px; } }
+@media (max-width:600px) { .library-layout { flex-direction:column-reverse !important; } .library-sidebar { width:100% !important; } #favorites-sidebar { max-height:210px; } #history-layout .session-list { max-height:330px; } }
 """
 
 
@@ -1181,64 +1180,66 @@ def create_app(
                     notice = gr.Markdown()
                 with (
                     gr.Tab("History", id="history") as history_tab,
-                    gr.Row(elem_id="history-layout"),
+                    gr.Row(elem_id="history-layout", elem_classes=["library-layout"]),
                 ):
-                    with gr.Column(scale=3, min_width=0):
+                    with gr.Column(elem_classes=["library-main"], scale=3):
+                        peek_title = gr.Markdown(PeekView().title)
+                        peek_warning = gr.Markdown(visible=False)
+                        peek_image = gr.Plot(
+                            value=_piano_roll_value(None),
+                            label="Session piano roll",
+                            show_label=False,
+                            elem_classes=["piano-roll"],
+                        )
+                        peek_audio = gr.Audio(
+                            type="filepath",
+                            interactive=False,
+                            loop=True,
+                            buttons=["download"],
+                            label="Session audio preview",
+                            elem_id="history-audio",
+                        )
+                        peek_audio.play(
+                            fn=None,
+                            js=_exclusive_audio_js("history-audio"),
+                            queue=False,
+                            api_visibility="private",
+                        )
+                        peek_variant = gr.HTML(
+                            label="Session variants",
+                            html_template=VARIANT_TEMPLATE,
+                            js_on_load=CARD_JS,
+                            apply_default_css=False,
+                            padding=False,
+                            cards=[],
+                        )
+                        with gr.Row():
+                            open_history = gr.Button(
+                                "Open session", variant="primary", interactive=False
+                            )
+                            delete = gr.Button(
+                                "Delete session permanently",
+                                variant="stop",
+                                interactive=False,
+                            )
+                        history_notice = gr.HTML()
+                    with gr.Column(elem_classes=["library-sidebar"], scale=1):
+                        gr.Markdown("### Saved sessions")
                         # The value is the selected session ID.
                         history_choice = gr.HTML(
                             label="Saved sessions",
                             html_template=HISTORY_TEMPLATE,
                             js_on_load=HISTORY_JS,
                             apply_default_css=False,
+                            padding=False,
                             elem_id="history-sessions",
                             cards=[],
                         )
-                    with gr.Column(scale=2, min_width=0, elem_id="history-peek"):
-                        peek_title = gr.Markdown(PeekView().title)
-                        with gr.Column(visible=False) as peek_body:
-                            peek_image = gr.Plot(
-                                value=_piano_roll_value(None),
-                                label="Session piano roll",
-                                show_label=False,
-                                elem_classes=["piano-roll"],
-                            )
-                            peek_audio = gr.Audio(
-                                type="filepath",
-                                interactive=False,
-                                loop=True,
-                                buttons=["download"],
-                                label="Session audio preview",
-                                elem_id="history-audio",
-                            )
-                            peek_audio.play(
-                                fn=None,
-                                js=_exclusive_audio_js("history-audio"),
-                                queue=False,
-                                api_visibility="private",
-                            )
-                            peek_variant = gr.HTML(
-                                label="Session variants",
-                                html_template=VARIANT_TEMPLATE,
-                                js_on_load=CARD_JS,
-                                apply_default_css=False,
-                                cards=[],
-                            )
-                            with gr.Row():
-                                open_history = gr.Button(
-                                    "Open session", variant="primary", size="sm"
-                                )
-                                delete = gr.Button(
-                                    "Delete session permanently",
-                                    variant="stop",
-                                    size="sm",
-                                )
-                            peek_warning = gr.Markdown(visible=False)
-                        history_notice = gr.HTML()
                 with (
                     gr.Tab("Favorites", id="favorites") as favorites_tab,
-                    gr.Row(elem_id="favorites-layout"),
+                    gr.Row(elem_classes=["library-layout"]),
                 ):
-                    with gr.Column(elem_id="favorites-main", scale=3):
+                    with gr.Column(elem_classes=["library-main"], scale=3):
                         favorite_title = gr.Markdown("No favorite loops yet.")
                         favorite_warning = gr.Markdown(visible=False)
                         favorite_image = gr.Plot(
@@ -1274,7 +1275,11 @@ def create_app(
                             )
                             refresh_media = gr.Button("Refresh media")
                         favorite_notice = gr.Markdown()
-                    with gr.Column(elem_id="favorites-sidebar", scale=1):
+                    with gr.Column(
+                        elem_id="favorites-sidebar",
+                        elem_classes=["library-sidebar"],
+                        scale=1,
+                    ):
                         gr.Markdown("### Favorite loops")
                         favorite_choice = gr.Radio(
                             label="Select a favorite loop",
@@ -1326,9 +1331,8 @@ def create_app(
                     clear_credentials = gr.Button("Clear session overrides")
                     gr.Markdown("Resets keys and host to environment/default values.")
 
-            # One shared result surface is shown under Generate and History and
-            # hidden elsewhere. Reopen events update this same read-only batch
-            # presentation instead of hidden tab-local output.
+            # Results show under Generate only. Opening a saved session switches
+            # there and fills this same surface.
             with gr.Column(elem_id="results") as results:
                 session_metadata = gr.Markdown(visible=False)
                 gr.Markdown(
@@ -1657,26 +1661,31 @@ def create_app(
             if not selected:
                 return (
                     *([_skip()] * len(app_outputs)),
-                    _skip(),
+                    *([_skip()] * 3),
                     "Select a saved session.",
                 )
             try:
                 return (
                     *_view_values(controller.reopen(selected)),
                     history_update(),
+                    gr.Tabs(selected="generate"),
+                    _update(visible=True),
                     "",
                 )
             except (StorageError, ContainmentError, OSError):
                 return (
                     *([_skip()] * len(app_outputs)),
                     history_update(),
+                    _skip(),
+                    _skip(),
                     "That session is unavailable. History was refreshed.",
                 )
 
         open_history.click(
             open_history_event,
             history_choice,
-            [*app_outputs, history_choice, history_notice],
+            [*app_outputs, history_choice, tabs, results, history_notice],
+            js=_PAUSE_AUDIO_JS,
             api_visibility="private",
         ).then(
             fn=None,
@@ -1720,7 +1729,8 @@ def create_app(
                 else _piano_roll_value(card.piano_roll if card else None),
                 _skip() if unchanged else card.audio_path if card else None,
                 variants,
-                _update(visible=bool(card)),
+                _update(interactive=bool(card)),
+                _update(interactive=bool(card)),
                 key,
             )
 
@@ -1738,7 +1748,8 @@ def create_app(
                     peek_image,
                     peek_audio,
                     peek_variant,
-                    peek_body,
+                    open_history,
+                    delete,
                     peek_loaded,
                 ],
                 js=js,
@@ -1932,24 +1943,21 @@ def create_app(
                 values[10] = (
                     "Wait for the selected loop to finish loading, then try again."
                 )
-                return (*([_skip()] * (len(app_outputs) + 3)), *values)
+                return (*([_skip()] * 3), *values)
 
             if selected and "|" in selected:
-                source_id = selected.split("|", 1)[0]
-                try:
-                    view = controller.reopen(source_id)
-                except (StorageError, ContainmentError, OSError):
-                    pass
-                else:
+                source_id, slot_id = selected.split("|", 1)
+                if controller.peek(source_id, slot_id).card:
                     return (
-                        *_view_values(view),
                         {**history_update(), "value": source_id},
+                        # Favorites and variants share IDs, so History shows
+                        # this loop first.
+                        _update(value=selected),
                         gr.Tabs(selected="history"),
-                        _update(visible=True),
                         *refreshed_favorites(selected, previous),
                     )
             return (
-                *([_skip()] * (len(app_outputs) + 3)),
+                *([_skip()] * 3),
                 *refreshed_favorites(
                     selected,
                     previous,
@@ -1960,7 +1968,7 @@ def create_app(
         source_session.click(
             open_source_event,
             [favorite_selection, favorite_order, favorite_choice],
-            [*app_outputs, history_choice, tabs, results, *favorite_outputs],
+            [history_choice, peek_variant, tabs, *favorite_outputs],
             js=_PAUSE_AUDIO_JS,
             api_visibility="private",
             concurrency_limit=1,
@@ -1969,7 +1977,7 @@ def create_app(
 
         # Gradio 6.26 skips the first tab's own select event on return.
         def results_visibility(evt: gr.SelectData) -> Any:
-            return _update(visible=evt.id in {"generate", "history"})
+            return _update(visible=evt.id == "generate")
 
         tabs.select(
             results_visibility,

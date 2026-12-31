@@ -1,4 +1,4 @@
-"""Clickable loop thumbnails for the History grid and its peek panel.
+"""Clickable loop thumbnails for the History list and its session viewer.
 
 Cards are plain data rendered by ``gr.HTML`` templates. The component value is
 the selected card's ID, so callbacks read and write it like a dropdown.
@@ -26,7 +26,7 @@ element.addEventListener('click', event => {
 # Filters stay in the browser. They are not declared as component props because
 # Gradio resets every declared prop whenever the server updates one of them.
 # Only the browser knows the current selection and filter, so it clears the ones
-# that new cards no longer support. ``refresh`` then lets the peek panel follow
+# that new cards no longer support. ``refresh`` then lets the session viewer follow
 # stars, retried audio and finished generations.
 HISTORY_JS = (
     CARD_JS
@@ -71,7 +71,7 @@ HISTORY_TEMPLATE = """${(() => {
             ${models.map(name => `<option
                 value="${text(name)}">${text(name)}</option>`).join('')}
         </select></div>
-    <div class="session-grid">${shown.map(card => `<button type="button"
+    <div class="session-list">${shown.map(card => `<button type="button"
         class="loop-card" data-id="${card.id}"
         aria-pressed="${card.id === value}">${card.html}</button>`).join('')
         || '<p class="card-empty">No sessions match these filters.</p>'}</div>`;

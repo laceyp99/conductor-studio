@@ -322,7 +322,7 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
                 app.blocks[tabs_id], {"id": tab, "index": index, "value": tab.title()}
             )
             result = await app.process_api(visibility["id"], [], event_data=event)
-            assert result["data"][0]["visible"] is (tab in {"generate", "history"})
+            assert result["data"][0]["visible"] is (tab == "generate")
 
     asyncio.run(switch_tabs())
 

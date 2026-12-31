@@ -32,6 +32,15 @@ from .core_adapter import expanded_loop_notes
 SIXTEENTHS_PER_BAR = 16
 BAR_COUNT = 4
 LOOP_SIXTEENTHS = SIXTEENTHS_PER_BAR * BAR_COUNT
+# Shared by the interactive roll and its card thumbnails.
+_ROLL_BACKGROUND, _ROLL_BLACK_KEY, _ROLL_BEAT, _ROLL_BAR, _ROLL_TEXT = (
+    "#1a1a2e",
+    "#252540",
+    "#2a2a4a",
+    "#4a4a6a",
+    "#e0e0e0",
+)
+_BLACK_KEYS = {1, 3, 6, 8, 10}
 MIDI_MIN = 0
 MIDI_MAX = 127
 
@@ -236,6 +245,23 @@ def _pitch_bounds(notes: Sequence[_RenderedNote]) -> tuple[int, int]:
     return lower, upper
 
 
+def _roll_range(notes: Sequence[_RenderedNote]) -> tuple[int, int]:
+    """Frame the played notes with one spare row on each side."""
+    if not notes:
+        return 48, 72
+    return (
+        max(MIDI_MIN, min(note.midi for note in notes) - 1),
+        min(MIDI_MAX, max(note.midi for note in notes) + 1),
+    )
+
+
+def _velocity_color(velocity: int) -> str:
+    amount = velocity / 127.0
+    return (
+        f"rgb({int(45 + amount * 210)},{int(27 + amount * 80)},{int(78 + amount * 13)})"
+    )
+
+
 def empty_piano_roll() -> go.Figure:
     """Return the blank four-bar grid shown before a slot has a loop.
 
@@ -251,15 +277,7 @@ def build_loop_figure(
 ) -> go.Figure:
     """Build an interactive four-bar roll using the PNG renderer's note normalization."""
     notes = _notes(loop)
-    background, black_key, grid, bar_grid, text = (
-        "#1a1a2e",
-        "#252540",
-        "#2a2a4a",
-        "#4a4a6a",
-        "#e0e0e0",
-    )
-    minimum = max(MIDI_MIN, min(note.midi for note in notes) - 1) if notes else 48
-    maximum = min(MIDI_MAX, max(note.midi for note in notes) + 1) if notes else 72
+    minimum, maximum = _roll_range(notes)
     figure = go.Figure()
     shapes = [
         {
@@ -268,12 +286,12 @@ def build_loop_figure(
             "x1": LOOP_SIXTEENTHS,
             "y0": pitch - 0.5,
             "y1": pitch + 0.5,
-            "fillcolor": black_key,
+            "fillcolor": _ROLL_BLACK_KEY,
             "line": {"width": 0},
             "layer": "below",
         }
         for pitch in range(minimum, maximum + 1)
-        if pitch % 12 in {1, 3, 6, 8, 10}
+        if pitch % 12 in _BLACK_KEYS
     ]
     for position in range(0, LOOP_SIXTEENTHS + 1, 4):
         is_bar = position % SIXTEENTHS_PER_BAR == 0
@@ -285,7 +303,7 @@ def build_loop_figure(
                 "y0": minimum - 0.5,
                 "y1": maximum + 0.5,
                 "line": {
-                    "color": bar_grid if is_bar else grid,
+                    "color": _ROLL_BAR if is_bar else _ROLL_BEAT,
                     "width": 2 if is_bar else 1,
                 },
                 "layer": "below",
@@ -297,7 +315,7 @@ def build_loop_figure(
             "y": maximum + 1,
             "text": f"Bar {bar + 1}",
             "showarrow": False,
-            "font": {"color": text, "size": 12},
+            "font": {"color": _ROLL_TEXT, "size": 12},
             "yanchor": "bottom",
         }
         for bar in range(BAR_COUNT)
@@ -305,10 +323,7 @@ def build_loop_figure(
     colors, hover = [], []
     duration_labels = {1: "1/16", 2: "1/8", 4: "1/4", 8: "1/2", 16: "1 bar"}
     for note in notes:
-        amount = note.velocity / 127.0
-        colors.append(
-            f"rgb({int(45 + amount * 210)},{int(27 + amount * 80)},{int(78 + amount * 13)})"
-        )
+        colors.append(_velocity_color(note.velocity))
         bar = int(note.start // 16) + 1
         beat = int((note.start % 16) // 4) + 1
         subdivision = int(note.start % 4) + 1
@@ -335,7 +350,11 @@ def build_loop_figure(
                 },
                 hovertext=hover,
                 hovertemplate="%{hovertext}<extra></extra>",
-                hoverlabel={"bgcolor": grid, "font_size": 12, "font_color": text},
+                hoverlabel={
+                    "bgcolor": _ROLL_BEAT,
+                    "font_size": 12,
+                    "font_color": _ROLL_TEXT,
+                },
             )
         )
     else:
@@ -347,15 +366,15 @@ def build_loop_figure(
                 "x": 0.5,
                 "y": 0.5,
                 "showarrow": False,
-                "font": {"color": text},
+                "font": {"color": _ROLL_TEXT},
             }
         )
     # Match Main's octave-only pitch ticks and unlabeled bar-boundary ticks.
     ticks = [pitch for pitch in range(minimum, maximum + 1) if pitch % 12 == 0]
     # Validate background decorations together, avoiding repeated shape-list rebuilds.
     figure.update_layout(
-        plot_bgcolor=background,
-        paper_bgcolor=background,
+        plot_bgcolor=_ROLL_BACKGROUND,
+        paper_bgcolor=_ROLL_BACKGROUND,
         xaxis={
             "range": [0, LOOP_SIXTEENTHS],
             "showgrid": False,
@@ -372,7 +391,7 @@ def build_loop_figure(
             "tickmode": "array",
             "tickvals": ticks,
             "ticktext": [_pitch_label(pitch) for pitch in ticks],
-            "tickfont": {"color": text, "size": 10},
+            "tickfont": {"color": _ROLL_TEXT, "size": 10},
             "fixedrange": False,
         },
         showlegend=False,
@@ -382,7 +401,11 @@ def build_loop_figure(
         height=220,
         hovermode="closest",
         hoverdistance=20,
-        modebar={"bgcolor": "rgba(0,0,0,0)", "color": text, "activecolor": "#FF6B5B"},
+        modebar={
+            "bgcolor": "rgba(0,0,0,0)",
+            "color": _ROLL_TEXT,
+            "activecolor": "#FF6B5B",
+        },
         shapes=shapes,
         annotations=annotations,
     )
@@ -390,22 +413,42 @@ def build_loop_figure(
 
 
 def loop_thumbnail(loop: Any) -> str:
-    """Draw a compact, unlabeled SVG roll that inherits its color from CSS."""
+    """Draw the interactive roll's keys, grid and notes as a small, unlabeled SVG.
+
+    One unit is a sixteenth note across and a semitone down. The SVG stretches
+    to its box, so lines keep their pixel width with ``non-scaling-stroke``.
+    """
     notes = _notes(loop)
-    # Two units per sixteenth note; the pitch range fills the fixed height.
-    width, height = LOOP_SIXTEENTHS * 2, 48
-    low = min((note.midi for note in notes), default=60)
-    span = max(18, max((note.midi for note in notes), default=60) - low + 1)
-    row = height / span
-    path = "".join(
-        f"M{note.start * 2:g} {height - (note.midi - low + 1) * row:.1f}"
-        f"h{(length := (note.end - note.start) * 2 - 0.5):g}"
-        f"v{row * 0.85:.1f}h-{length:g}z"
-        for note in notes
+    low, high = _roll_range(notes)
+    rows = high - low + 1
+    keys = "".join(
+        f"M0 {high - pitch}h{LOOP_SIXTEENTHS}v1H0z"
+        for pitch in range(low, high + 1)
+        if pitch % 12 in _BLACK_KEYS
     )
+    beats = "".join(f"M{x} 0v{rows}" for x in range(4, LOOP_SIXTEENTHS, 4) if x % 16)
+    bars = "".join(f"M{x} 0v{rows}" for x in range(16, LOOP_SIXTEENTHS, 16))
+    # Notes of equal velocity share a path to keep a long History page small.
+    shades: dict[str, str] = {}
+    for note in notes:
+        color = _velocity_color(note.velocity)
+        length = note.end - note.start
+        shades[color] = shades.get(color, "") + (
+            f"M{note.start:g} {high - note.midi + 0.1:g}h{length:g}v.8h-{length:g}z"
+        )
+    line = 'fill="none" vector-effect="non-scaling-stroke"'
+    edge = 'stroke="#fff" stroke-opacity=".3" vector-effect="non-scaling-stroke"'
     return (
-        f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="none" '
-        f'aria-hidden="true"><path d="{path}"/></svg>'
+        f'<svg viewBox="0 0 {LOOP_SIXTEENTHS} {rows}" preserveAspectRatio="none" '
+        f'aria-hidden="true" style="background:{_ROLL_BACKGROUND}">'
+        f'<path d="{keys}" fill="{_ROLL_BLACK_KEY}"/>'
+        f'<path d="{beats}" stroke="{_ROLL_BEAT}" {line}/>'
+        f'<path d="{bars}" stroke="{_ROLL_BAR}" stroke-width="2" {line}/>'
+        + "".join(
+            f'<path d="{path}" fill="{color}" {edge}/>'
+            for color, path in shades.items()
+        )
+        + "</svg>"
     )
 
 

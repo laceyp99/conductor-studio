@@ -58,11 +58,11 @@ See [troubleshooting](development.md#troubleshooting) if a model fails to load.
 - **History**. Each saved session is a card with a small piano roll, model,
   key, date, stars and prompt. The roll shows the starred loop, or the first
   loop if none is starred. Narrow the cards with **Starred** or a model.
-  Select a card to preview its loops and audio, then **Open session** to
-  revisit all its variations without generating again.
+  Select a card to preview its loops and audio. **Open session** shows all its
+  variations under **Generate**, without generating again.
 - **Favorites**. Star a saved loop on its card. Favorites lists loops by
   newest session. Changing loops stops playback. Select **Open source session**
-  to compare a favorite with its siblings.
+  to see a favorite beside its siblings in History.
 
 A favorite points to the original session. [Download or back up the MIDI](audio-and-data.md#deletion)
 before deleting that session.

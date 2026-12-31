@@ -279,14 +279,13 @@ def test_source_callback_loads_history_and_handles_deleted_source(favorites, app
     view = controller.favorites_view(identity(newer, "03"))
     order = tuple(value for _, value in view.choices)
     result = callback(app, "open_source_event")(view.selection, order, view.selection)
-    assert result[CARD_OUTPUTS + 1] == newer.session_id
-    assert result[APP_OUTPUTS]["value"] == newer.session_id
-    assert result[APP_OUTPUTS + 1].selected == "history"
-    assert result[APP_OUTPUTS + 2]["visible"] is True
+    assert result[0]["value"] == newer.session_id
+    assert result[1]["value"] == view.selection  # the favorite, not the cover loop
+    assert result[2].selected == "history"
     controller.delete_session(newer.session_id)
     stale = callback(app, "open_source_event")(view.selection, order, view.selection)
-    assert "unavailable" in stale[APP_OUTPUTS + 13]
-    assert newer.session_id not in stale[APP_OUTPUTS + 4]
+    assert "unavailable" in stale[13]
+    assert newer.session_id not in stale[4]
 
 
 def test_stale_sidebar_click_reconciles_visible_selection(favorites, app):
@@ -361,12 +360,12 @@ def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(
     assert "finish loading" in result[10]
     assert all(value == {"__type__": "update"} for value in result[13:])
     source = callback(app, "open_source_event")(selected, order, chosen)
-    assert all(value == {"__type__": "update"} for value in source[: APP_OUTPUTS + 3])
-    assert "finish loading" in source[APP_OUTPUTS + 13]
+    assert all(value == {"__type__": "update"} for value in source[:3])
+    assert "finish loading" in source[13]
     # Once the latest choice settles, actions operate on that exact loop.
     settled = callback(app, "select_favorite")(chosen, order)
     source = callback(app, "open_source_event")(settled[1], settled[2], chosen)
-    assert source[CARD_OUTPUTS + 1] == older.session_id
+    assert source[0]["value"] == older.session_id
     callback(app, "unfavorite_event")(settled[1], settled[2], newer.session_id, chosen)
     assert not store.load(older.session_id).slot("03").favorite
     assert store.load(newer.session_id).slot("01").favorite
