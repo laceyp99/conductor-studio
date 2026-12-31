@@ -13,8 +13,8 @@
   notes.
 - Retry missing or failed audio previews from saved MIDI without another
   provider request.
-- Failed generations explain what went wrong and offer one button for the next
-  step, such as opening Settings after a rejected key.
+- Failed generations explain what went wrong and what to do next, with a button
+  to open Settings or generate again when it helps.
 - Browse setup, usage, storage and development guides in [MkDocs](docs/index.md).
 
 ### Compatibility

@@ -22,23 +22,17 @@ fewer than you asked for, the affected cards show **Failed**.
 Saved variations keep their original numbers and remain available for download
 and audio rendering. Studio does not repeat the request.
 
-If the whole batch fails, one error replaces the cards. It says what happened
-and what to do next, with a button when one helps:
+If the whole batch fails, one error says what happened and what to do next. The
+terminal running Studio has the full redacted error. Some errors offer a button:
 
-| Button | Shown for | What it does |
-| --- | --- | --- |
-| **Open Settings** | A missing or rejected key, an account that is out of credit or over its spending limit, an Ollama host that is unreachable or refuses access, or a model that is not ready | Opens Settings and the API key fields |
-| **Generate again** | Timeouts, rate limits, lost connections and empty or unusable replies | Sends one new request with the current form settings, which may incur another charge |
+| Button | What it does |
+| --- | --- |
+| **Open Settings** | Opens Settings and the API key fields |
+| **Generate again** | Sends one new request with the current form settings |
 
-If a model runs out of context or output tokens, the error names the settings
-to change under **Generation Parameters** instead.
-
-Studio never presses a button for you. Storage errors and errors without a
-known cause have no button, because another request may not fix them. If a session
-could not be saved, its [session folder](audio-and-data.md) may still contain
-MIDI files you were charged for. Sessions opened from
-History do not offer **Generate again**. The terminal running Studio has the
-full redacted error.
+If Studio could not save the session, its
+[session folder](audio-and-data.md#session-files) may still contain MIDI files
+you were charged for.
 
 Each session keeps its original settings. Generating again creates a new
 session and may incur another charge. Studio has no seed control for

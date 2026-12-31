@@ -34,8 +34,8 @@ warnings as errors.
 ## Core integration
 
 Route provider calls through `core_adapter.py`. Keep error wording and buttons
-in `errors.py`. Keep the Core Git revision in
-`pyproject.toml` pinned and update the README and lockfile with it.
+in `errors.py`. Keep the Core Git revision in `pyproject.toml` pinned and update
+the README and lockfile with it.
 
 Build controls from Core metadata. If a model supports effort levels and
 `thinking_off: "disabled"` but lacks a native `none` level, Studio adds
