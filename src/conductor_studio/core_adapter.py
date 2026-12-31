@@ -15,8 +15,16 @@ from conductor_core import playback
 from conductor_core.config import ProviderCredentials
 from conductor_core.models import Loop
 
+from .errors import failure_message
 from .logs import tracebacks_enabled
-from .models import AudioState, ErrorCategory, FailureInfo, MidiState, SessionManifest
+from .models import (
+    AudioState,
+    ErrorCategory,
+    FailureCode,
+    FailureInfo,
+    MidiState,
+    SessionManifest,
+)
 from .storage import SessionStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,20 +41,60 @@ _SECRETS = (
 _MISSING_TOOL_CALL = "did not call"
 # Core ProviderResponseError text for a reply cut off by the output token cap.
 _OUTPUT_TOKEN_LIMIT = "output token limit"
+# Pydantic's text for JSON that stops partway. Core drops the provider's own
+# "hit the output limit" flag, so a reply cut off mid-JSON is the sign of it.
+_CUT_OFF_REPLY = "eof while parsing"
+# How an empty reply reads: Pydantic's text for OpenAI and OpenRouter, then Core's
+# for Google and Ollama. Anthropic's counts as a missing tool call.
+_EMPTY_REPLY = (
+    "eof while parsing a value at line 1 column 0",
+    "did not include any candidates",
+    "did not include generated content",
+    "did not include final loop content",
+)
+# Codes for spent balances, reached spending limits and inactive billing. OpenAI
+# and Anthropic send most of them as rate limits, which waiting would not fix.
+_OUT_OF_CREDIT_CODES = {
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "organization_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "api_key_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+    "billing_not_active",
+    "billing_error",
+    "enforced_spend_limit_reached",
+    "contract_spend_limit_reached",
+}
+# Anthropic can also report these as a plain bad request, and Google as a rate
+# limit, known only by their text. Google's "exceeded your current quota" is left
+# out because ordinary rate limits use it too.
+_OUT_OF_CREDIT_TEXT = (
+    "credit balance is too low",
+    "specified api usage limits",
+    "specified workspace api usage limits",
+    "monthly spending cap",
+    "prepayment credits are depleted",
+)
+# OpenRouter names the limit behind a 402 or 403. The first is credit briefly on
+# hold for recent requests, so waiting fixes it. The rest are spent budgets.
+_OPENROUTER_ON_HOLD = "openrouter_in_flight_budget"
+_OPENROUTER_BUDGETS = (
+    "openrouter_key_limit",
+    "openrouter_guardrail_budget",
+    "openrouter_workspace_budget",
+)
 # Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _MIDI_FAILED = "midi_failed"
-_NO_TOOL_CALL = (
-    "The model did not call the MIDI tool, so no variations were returned. "
-    "Generating again may succeed."
-)
-_OUT_OF_TOKENS = (
-    "The model hit its output token limit before finishing all variations. "
-    "Lower or turn off thinking, or choose a model with a larger output limit."
-)
-_BAD_VARIATIONS = (
-    "The model's response did not contain the requested number of valid "
-    "variations. Generating again may succeed."
+# Subclasses come before the classes they extend.
+_PROVIDER_CODES = (
+    (conductor_core.ProviderAuthenticationError, FailureCode.AUTHENTICATION),
+    (conductor_core.ProviderRateLimitError, FailureCode.RATE_LIMIT),
+    (conductor_core.ProviderTimeoutError, FailureCode.TIMEOUT),
+    (conductor_core.ProviderConnectionError, FailureCode.CONNECTION),
+    (conductor_core.ProviderContextLengthError, FailureCode.CONTEXT_LENGTH),
+    (conductor_core.ProviderError, FailureCode.REQUEST),
 )
 # Logged diagnostics must not expose local paths. Quoted text holding a path
 # separator covers subprocess arguments and other quoted paths; slashes inside
@@ -204,25 +252,69 @@ def diagnostic(error: BaseException) -> str:
     return f"{type(error).__name__}: {_safe(_path_free(error), 1000)}"
 
 
-def _failure(error: BaseException) -> AdapterFailure:
+def _http_status(error: BaseException) -> int | None:
+    """Return the HTTP status on the SDK error that Core wrapped, if any."""
+    cause = error.__cause__
+    # Google's SDK calls the status ``code``; the others use ``status_code``.
+    for name in ("status_code", "code"):
+        if isinstance(value := getattr(cause, name, None), int):
+            return value
+    return None
+
+
+def _openrouter_limit(error: BaseException) -> object:
+    """Return the name of the OpenRouter limit that was hit, if it sent one."""
+    body = getattr(error.__cause__, "body", None)
+    metadata = body.get("metadata") if isinstance(body, dict) else None
+    return metadata.get("limit_source") if isinstance(metadata, dict) else None
+
+
+def _out_of_credit(error: conductor_core.ProviderError) -> bool:
+    cause, detail = error.__cause__, str(error).lower()
+    # OpenAI names the cause in ``code`` or ``type``, Anthropic in ``error_code``.
+    codes = {str(getattr(cause, name, "")) for name in ("code", "type", "error_code")}
+    return (
+        _http_status(error) == 402
+        or _openrouter_limit(error) in _OPENROUTER_BUDGETS
+        or not codes.isdisjoint(_OUT_OF_CREDIT_CODES)
+        or any(text in detail for text in _OUT_OF_CREDIT_TEXT)
+    )
+
+
+def _provider_code(error: conductor_core.ProviderError) -> FailureCode:
+    if isinstance(error, conductor_core.ProviderResponseError):
+        detail = str(error).lower()
+        if any(text in detail for text in _EMPTY_REPLY):
+            return FailureCode.EMPTY_REPLY
+        if _OUTPUT_TOKEN_LIMIT in detail or _CUT_OFF_REPLY in detail:
+            return FailureCode.OUTPUT_LIMIT
+        if _MISSING_TOOL_CALL in detail:
+            return FailureCode.NO_TOOL_CALL
+        return FailureCode.BAD_RESPONSE
+    if _openrouter_limit(error) == _OPENROUTER_ON_HOLD:
+        return FailureCode.RATE_LIMIT
+    if _out_of_credit(error):
+        return FailureCode.OUT_OF_CREDIT
+    # Core already treats a 403 from Google and Ollama as an access problem. OpenAI
+    # sends it for unsupported regions, which a new key would not fix.
+    if error.provider in {"Anthropic", "OpenRouter"} and _http_status(error) == 403:
+        return FailureCode.AUTHENTICATION
+    return next(code for kind, code in _PROVIDER_CODES if isinstance(error, kind))
+
+
+def _failure(error: BaseException, provider: str) -> AdapterFailure:
     name, detail = type(error).__name__.lower(), str(error).lower()
-    if isinstance(error, conductor_core.ProviderContextLengthError):
-        category, message = (
-            ErrorCategory.PROVIDER,
-            "The model ran out of context before finishing all variations. "
-            "Lower or turn off thinking, choose a model with a larger context, "
-            "or set a larger Ollama context window.",
+    code = None
+    if isinstance(error, conductor_core.ProviderError):
+        code = _provider_code(error)
+        # A response error means the provider answered, but without usable music.
+        category = (
+            ErrorCategory.VALIDATION
+            if isinstance(error, conductor_core.ProviderResponseError)
+            else ErrorCategory.PROVIDER
         )
-    elif isinstance(error, conductor_core.ProviderResponseError):
-        # The provider answered, but without usable music; a new request may work.
-        category = ErrorCategory.VALIDATION
-        if _OUTPUT_TOKEN_LIMIT in detail:
-            message = _OUT_OF_TOKENS
-        elif _MISSING_TOOL_CALL in detail:
-            message = _NO_TOOL_CALL
-        else:
-            message = _BAD_VARIATIONS
-    elif isinstance(error, conductor_core.ProviderError) or any(
+        message = failure_message(code, provider)
+    elif any(
         x in name or x in detail
         for x in (
             "credential",
@@ -237,13 +329,13 @@ def _failure(error: BaseException) -> AdapterFailure:
     elif isinstance(error, ValueError) and _MIDI_FAILED in detail:
         category, message = ErrorCategory.MIDI, "MIDI processing failed."
     elif isinstance(error, ValueError) and _WRONG_COUNT in detail:
-        category, message = ErrorCategory.VALIDATION, _BAD_VARIATIONS
+        category, code = ErrorCategory.VALIDATION, FailureCode.BAD_RESPONSE
+        message = failure_message(code, provider)
     elif isinstance(error, TypeError):
         # A TypeError is a Studio, Core, or dependency bug, not a settings problem.
         category, message = (
             ErrorCategory.CORE,
-            "Studio or Conductor Core hit an internal error. "
-            "Check the terminal for details.",
+            "Studio or Conductor Core hit an internal error.",
         )
     elif isinstance(error, ValueError):
         category, message = (
@@ -262,7 +354,7 @@ def _failure(error: BaseException) -> AdapterFailure:
     else:
         category, message = ErrorCategory.UNKNOWN, "Generation failed."
     return AdapterFailure(
-        FailureInfo(category=category, message=message), diagnostic(error)
+        FailureInfo(category=category, message=message, code=code), diagnostic(error)
     )
 
 
@@ -441,7 +533,9 @@ class CoreAdapter:
             return self.normalize_result(result, count)
         except Exception as error:
             # A rejected result still came from a charged request; keep its usage.
-            outcome = replace(_failure(error), **_accounting(result))
+            outcome = replace(
+                _failure(error, manifest.settings.provider), **_accounting(result)
+            )
             self.last_diagnostic = outcome.diagnostic
             # Log only the redacted diagnostic, never request payloads.
             _LOGGER.warning(

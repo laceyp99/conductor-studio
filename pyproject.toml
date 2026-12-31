@@ -15,7 +15,7 @@ dependencies = [
     "gradio==6.26.0",
     "matplotlib>=3.9,<4",
     "plotly>=6,<7",
-    "pydantic>=2.11,<3",
+    "pydantic>=2.12,<3",
 ]
 
 [project.urls]

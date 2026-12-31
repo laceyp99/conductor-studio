@@ -25,6 +25,7 @@ from conductor_studio.app import (
 )
 from conductor_studio.catalog import ModelCapability, ModelCatalog
 from conductor_studio.credentials import CredentialStore
+from conductor_studio.errors import ErrorAction
 from conductor_studio.models import (
     AudioInfo,
     AudioState,
@@ -377,6 +378,8 @@ def test_session_controls_visible_cards_and_clears_unused_media(count):
 
         def wait(self, session_id):
             assert session_id == self.created.session_id
+            for slot in self.created.slots:
+                slot.state = SlotState.FAILED
             return self.created
 
     service = Service()
@@ -397,8 +400,8 @@ def test_session_controls_visible_cards_and_clears_unused_media(count):
     assert not started.generate_enabled
     assert finished.generate_enabled
     values = _view_values(finished)
-    assert len(values) == 8 * 9 + 6
-    assert [update["visible"] for update in values[8:-6:9]] == [True] * count + [
+    assert len(values) == 8 * 9 + 10
+    assert [update["visible"] for update in values[8:-10:9]] == [True] * count + [
         False
     ] * (8 - count)
     for offset in range(count * 9, 8 * 9, 9):
@@ -426,8 +429,8 @@ def test_card_updates_condense_ready_status_and_preserve_progress_and_warnings()
     assert values[2]["value"] == cards[0].warning
     assert values[10]["visible"] is True
     assert values[10]["value"] == "Writing MIDI · 50%"
-    assert values[-6]["value"] == cards[0].metadata
-    assert values[-6]["visible"] is True
+    assert values[-10]["value"] == cards[0].metadata
+    assert values[-10]["visible"] is True
 
 
 class _RetryService:
@@ -482,7 +485,7 @@ def test_audio_retry_callback_streams_its_own_slot_without_generation():
         assert inspect.isgeneratorfunction(callback)
         updates = list(callback(manifest.session_id))
         assert len(updates) == 2
-        assert all(len(update) == 8 * 9 + 7 for update in updates)
+        assert all(len(update) == 8 * 9 + 11 for update in updates)
         assert all(update[-1] == f"{manifest.session_id}|{slot}" for update in updates)
     assert service.retries == [
         (manifest.session_id, s) for s in ("01", "02", "03", "04")
@@ -824,7 +827,8 @@ def test_failed_ollama_inspection_hides_controls_and_blocks_generation(tmp_path)
         )
     )
     assert len(views) == 1
-    assert views[0].notice == error
+    assert views[0].error.message == error
+    assert views[0].error.action is ErrorAction.OPEN_SETTINGS
     assert not store.history()
     with pytest.raises(ValueError, match="not ready"):
         service.create_session(
@@ -1289,7 +1293,7 @@ def test_accounting_is_session_level_and_omits_unavailable_fields():
     manifest.batch.input_tokens = 10
     view = _view_for_manifest(manifest)
     assert view.accounting == "Cost $0.012000 · Input 10 tokens"
-    assert view.batch_error == ""
+    assert view.error is None
 
 
 def test_stream_skips_superseded_snapshots_and_finishes_with_saved_session():

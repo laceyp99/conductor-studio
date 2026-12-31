@@ -29,7 +29,7 @@ from conductor_studio.services import ActiveSessionError, StudioService
 from conductor_studio.storage import SessionStore, StorageError
 
 CARD_OUTPUTS = MAX_VARIATIONS * 9
-APP_OUTPUTS = CARD_OUTPUTS + 6
+APP_OUTPUTS = CARD_OUTPUTS + 10
 
 
 def saved_session(store, day, favorite_slots=("01", "03")):
@@ -195,7 +195,7 @@ def test_startup_failure_cannot_enable_favorites(favorites):
         "motif", "C", "Major", "OpenAI", "test", 0.7, 0.7, False, None
     )
     assert view.session_id is None
-    assert view.notice
+    assert view.error is not None
     values = _view_values(view)
     assert all(
         values[index * 9 + 6]["interactive"] is False for index in range(MAX_VARIATIONS)
@@ -592,7 +592,8 @@ def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(app)
         assert action["inputs"][-1] == sidebar["id"]
 
     generation = handlers("generate_event")
-    assert len(generation) == 2  # Generate button and prompt submission
+    # Generate button, prompt submission and the error card's Generate again.
+    assert len(generation) == 3
     assert {dep["id"] for dep in generation} == {
         dep["trigger_after"]
         for dep in handlers("refresh_library")

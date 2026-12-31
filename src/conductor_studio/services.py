@@ -21,11 +21,13 @@ from .core_adapter import (
     diagnostic,
 )
 from .credentials import CredentialStore
+from .errors import failure_message
 from .logs import tracebacks_enabled
 from .models import (
     AudioInfo,
     AudioState,
     ErrorCategory,
+    FailureCode,
     FailureInfo,
     Progress,
     SessionManifest,
@@ -419,14 +421,20 @@ class StudioService:
                 diagnostic(error),
                 exc_info=tracebacks_enabled(),
             )
+            code = (
+                FailureCode.SESSION_NOT_SAVED
+                if isinstance(error, (OSError, StorageError))
+                else None
+            )
             with suppress(Exception):  # the original persistence error wins
                 self._failure(
                     session_id,
                     FailureInfo(
                         category=ErrorCategory.STORAGE
-                        if isinstance(error, OSError)
+                        if code
                         else ErrorCategory.UNKNOWN,
-                        message="Generation failed.",
+                        message=failure_message(code) if code else "Generation failed.",
+                        code=code,
                     ),
                 )
             return None
