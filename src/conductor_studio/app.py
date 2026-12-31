@@ -1696,8 +1696,13 @@ def create_app(
         ) -> tuple[Any, ...]:
             # Keep the chosen variant only while its session stays selected.
             owner, _, slot_id = (variant or "").partition("|")
-            view = controller.peek(selected, slot_id if owner == selected else None)
+            chosen = bool(selected) and owner == selected
+            view = controller.peek(selected, slot_id if chosen else None)
             card = view.card
+            variants = _update(cards=list(view.variants))
+            # Echoing a chosen variant back could undo a newer click on another.
+            if not (chosen and card):
+                variants["value"] = f"{selected}|{card.slot_id}" if card else None
             key = (
                 (selected, card.slot_id, card.audio_path, card.piano_roll is not None)
                 if card
@@ -1714,10 +1719,7 @@ def create_app(
                 if unchanged
                 else _piano_roll_value(card.piano_roll if card else None),
                 _skip() if unchanged else card.audio_path if card else None,
-                _update(
-                    f"{selected}|{card.slot_id}" if card else None,
-                    cards=list(view.variants),
-                ),
+                variants,
                 _update(visible=bool(card)),
                 key,
             )

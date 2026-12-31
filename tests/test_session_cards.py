@@ -106,7 +106,9 @@ def test_peek_follows_the_card_then_keeps_the_chosen_variant(store, callbacks):
     assert body["visible"] is True
 
     chosen = show_peek(first.session_id, ids[0], loaded)
-    assert chosen[4]["value"] == ids[0]
+    assert chosen[6][:2] == (first.session_id, "01")
+    # Sending the choice back could undo a newer click on another variant.
+    assert "value" not in chosen[4]
     # Refreshing the same loop leaves its roll and player untouched.
     refreshed = show_peek(first.session_id, ids[0], chosen[6])
     assert refreshed[2] == refreshed[3] == {"__type__": "update"}
