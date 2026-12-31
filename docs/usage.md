@@ -23,13 +23,15 @@ Saved variations keep their original numbers and remain available for download
 and audio rendering. Studio does not repeat the request.
 
 If the whole batch fails, one error replaces the cards. It says what happened
-and offers a button for the next step:
+and what to do next, with a button when one helps:
 
 | Button | Shown for | What it does |
 | --- | --- | --- |
 | **Open Settings** | A missing or rejected key, an account that is out of credit or over its spending limit, an Ollama host that is unreachable or refuses access, or a model that is not ready | Opens Settings and the API key fields |
 | **Generate again** | Timeouts, rate limits, lost connections and empty or unusable replies | Sends one new request with the current form settings, which may incur another charge |
-| **Change model settings** | A model that ran out of context or output tokens | Returns to the model controls |
+
+If a model runs out of context or output tokens, the error names the settings
+to change under **Generation Parameters** instead.
 
 Studio never presses a button for you. Storage errors and errors without a
 known cause have no button, because another request may not fix them. If a session

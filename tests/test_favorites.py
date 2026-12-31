@@ -29,7 +29,7 @@ from conductor_studio.services import ActiveSessionError, StudioService
 from conductor_studio.storage import SessionStore, StorageError
 
 CARD_OUTPUTS = MAX_VARIATIONS * 9
-APP_OUTPUTS = CARD_OUTPUTS + 11
+APP_OUTPUTS = CARD_OUTPUTS + 10
 
 
 def saved_session(store, day, favorite_slots=("01", "03")):

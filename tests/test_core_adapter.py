@@ -286,7 +286,7 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
     assert isinstance(outcome, AdapterFailure)
     assert outcome.failure.category is ErrorCategory.PROVIDER
     assert "ran out of context" in outcome.failure.message
-    assert "Ollama context window" in outcome.failure.message
+    assert "Ollama context size" in outcome.failure.message
 
 
 @pytest.mark.parametrize(
@@ -314,7 +314,7 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
                 "effort or turn thinking off",
             ),
             ErrorCategory.VALIDATION,
-            "Lower or turn off thinking",
+            "lower or turn off thinking",
         ),
         (
             TimeoutError("api_key=sk-super-secret provider payload"),

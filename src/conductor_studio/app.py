@@ -1438,21 +1438,6 @@ def create_app(
             api_visibility="private",
             queue=False,
         )
-        error_buttons[ErrorAction.CHANGE_MODEL].click(
-            lambda: (gr.Tabs(selected="generate"), _update(open=True)),
-            None,
-            [tabs, advanced_settings],
-            api_visibility="private",
-            queue=False,
-        ).then(
-            fn=None,
-            js="""() => {
-                document.querySelector("#model-controls")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                return [];
-            }""",
-            api_visibility="private",
-        )
         favorite_outputs = [
             favorite_choice,
             favorite_selection,

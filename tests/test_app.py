@@ -399,8 +399,8 @@ def test_session_controls_visible_cards_and_clears_unused_media(count):
     assert not started.generate_enabled
     assert finished.generate_enabled
     values = _view_values(finished)
-    assert len(values) == 8 * 9 + 11
-    assert [update["visible"] for update in values[8:-11:9]] == [True] * count + [
+    assert len(values) == 8 * 9 + 10
+    assert [update["visible"] for update in values[8:-10:9]] == [True] * count + [
         False
     ] * (8 - count)
     for offset in range(count * 9, 8 * 9, 9):
@@ -428,8 +428,8 @@ def test_card_updates_condense_ready_status_and_preserve_progress_and_warnings()
     assert values[2]["value"] == cards[0].warning
     assert values[10]["visible"] is True
     assert values[10]["value"] == "Writing MIDI · 50%"
-    assert values[-11]["value"] == cards[0].metadata
-    assert values[-11]["visible"] is True
+    assert values[-10]["value"] == cards[0].metadata
+    assert values[-10]["visible"] is True
 
 
 class _RetryService:
@@ -484,7 +484,7 @@ def test_audio_retry_callback_streams_its_own_slot_without_generation():
         assert inspect.isgeneratorfunction(callback)
         updates = list(callback(manifest.session_id))
         assert len(updates) == 2
-        assert all(len(update) == 8 * 9 + 12 for update in updates)
+        assert all(len(update) == 8 * 9 + 11 for update in updates)
         assert all(update[-1] == f"{manifest.session_id}|{slot}" for update in updates)
     assert service.retries == [
         (manifest.session_id, s) for s in ("01", "02", "03", "04")

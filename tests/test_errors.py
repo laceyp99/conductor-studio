@@ -62,7 +62,7 @@ def _fail(tmp_path, error, provider="Google"):
         ("Connection", "Google", "not reach Google", ErrorAction.GENERATE_AGAIN),
         ("Connection", "Ollama", "not reach Ollama", ErrorAction.OPEN_SETTINGS),
         ("Authentication", "Ollama", "refused access", ErrorAction.OPEN_SETTINGS),
-        ("ContextLength", "Ollama", "out of context", ErrorAction.CHANGE_MODEL),
+        ("ContextLength", "Ollama", "out of context", None),
     ],
 )
 def test_core_errors_name_the_problem_and_one_action(
@@ -77,12 +77,13 @@ def test_core_errors_name_the_problem_and_one_action(
     assert "secret payload" not in f"{view} {failure}"
 
 
-def test_output_limit_points_at_model_settings(tmp_path):
+def test_output_limit_points_at_generation_parameters(tmp_path):
     error = conductor_core.ProviderResponseError(
         "OpenRouter", "the model reached its output token limit"
     )
     view = describe_failure(*_fail(tmp_path, error), can_generate=True)
-    assert view.action is ErrorAction.CHANGE_MODEL
+    assert "Generation Parameters" in view.next_step
+    assert view.action is None
 
 
 class _SdkError(Exception):
@@ -251,7 +252,7 @@ def test_open_settings_button_opens_the_key_fields(tmp_path):
         (
             '{"variations": [{"Bar_1": {"num"',
             "output token limit",
-            ErrorAction.CHANGE_MODEL,
+            None,
         ),
         ('{"variations": 1}', "did not contain", ErrorAction.GENERATE_AGAIN),
         ("", "empty reply", ErrorAction.GENERATE_AGAIN),
