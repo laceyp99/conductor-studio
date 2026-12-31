@@ -59,15 +59,18 @@ body { background:var(--studio-ink); }
 .piano-roll .modebar-btn svg { width:14px; height:14px; }
 .accounting { color:#aeb9ca; font-size:.9rem; }
 .error-card { padding:1rem !important; gap:.8rem !important; border:1px solid #d97070; border-left-width:4px; border-radius:10px; background:#351d25; color:#fff0f0; overflow-wrap:anywhere; }
-.error-card strong { display:block; color:#fff; font-size:1.1rem; }
-.error-card p { margin:.25rem 0 0; color:#fff0f0; }
+/* Gradio pads and colors HTML blocks itself; these need extra specificity to win. */
+.error-card div.html-container { padding:0; }
+.error-card .error-text strong { display:block; color:#fff; font-size:1.1rem; }
+.error-card .error-text p { margin:.25rem 0 0; color:#fff0f0; }
 .error-text { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.8rem 2rem; }
-.error-card .error-note { margin:0; align-self:flex-start; white-space:nowrap; padding-left:1rem; border-left:1px solid #d97070; color:#e5bcc4; font-size:.9rem; }
+.error-card .error-text .error-note { margin:0; align-self:flex-start; white-space:nowrap; padding-left:1rem; border-left:1px solid #d97070; color:#e5bcc4; font-size:.9rem; }
 .error-card button.secondary { align-self:flex-start; width:auto; }
 .delete-error { display:flex; gap:.8rem; padding:1rem; border:1px solid #d97070; border-left-width:4px; border-radius:10px; background:#351d25; color:#fff0f0; overflow-wrap:anywhere; }
 .delete-error-icon { flex:none; font-size:1.3rem; font-weight:700; }
 .delete-error strong { display:block; margin-bottom:.35rem; font-size:1rem; }
 .delete-error p { margin:0; font-size:.95rem; line-height:1.5; }
+.prose .delete-error :is(strong, p, span) { color:#fff0f0; }
 .thinking-toggle { display:flex; flex-direction:column; gap:var(--spacing-lg); }
 .thinking-toggle .info-text { order:-1; margin:0; color:var(--block-title-text-color); font-size:var(--block-title-text-size); font-weight:var(--block-title-text-weight); }
 .thinking-toggle .checkbox-container { border:1px solid var(--input-border-color); border-radius:var(--input-radius); background:var(--input-background-fill); padding:var(--input-padding); box-shadow:var(--input-shadow); cursor:pointer; }
@@ -1322,7 +1325,7 @@ def create_app(
                 with gr.Column(
                     visible=False, elem_classes=["error-card"]
                 ) as error_card:
-                    error_text = gr.HTML(padding=False)
+                    error_text = gr.HTML()
                     # One button per action keeps each click handler fixed;
                     # a view shows at most one of them.
                     error_buttons = {
