@@ -4,6 +4,8 @@ import conductor_core
 import pytest
 from conductor_core.providers._output import validate_output
 from conductor_core.providers._variations import VariationCollection
+from conductor_core.providers.google import process_output
+from google.genai.types import GenerateContentResponse
 
 from conductor_studio.app import (
     StudioController,
@@ -204,17 +206,34 @@ def test_open_settings_button_opens_the_key_fields(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("reply", "action"),
+    ("reply", "message", "action"),
     [
-        ('{"variations": [{"Bar_1": {"num"', ErrorAction.CHANGE_MODEL),
-        ('{"variations": 1}', ErrorAction.GENERATE_AGAIN),
+        (
+            '{"variations": [{"Bar_1": {"num"',
+            "output token limit",
+            ErrorAction.CHANGE_MODEL,
+        ),
+        ('{"variations": 1}', "did not contain", ErrorAction.GENERATE_AGAIN),
+        ("", "empty reply", ErrorAction.GENERATE_AGAIN),
     ],
 )
-def test_only_a_reply_cut_off_partway_blames_the_output_limit(tmp_path, reply, action):
+def test_only_a_reply_cut_off_partway_blames_the_output_limit(
+    tmp_path, reply, message, action
+):
     with pytest.raises(conductor_core.ProviderResponseError) as caught:
-        validate_output("Anthropic", VariationCollection, reply)
+        validate_output("OpenAI", VariationCollection, reply)
     view = describe_failure(*_fail(tmp_path, caught.value), can_generate=True)
+    assert message in view.message
     assert view.action is action
+
+
+@pytest.mark.parametrize("parts", [None, [], [{"text": ""}]])
+def test_empty_google_reply_is_named(tmp_path, parts):
+    candidates = [] if parts is None else [{"content": {"parts": parts}}]
+    with pytest.raises(conductor_core.ProviderResponseError) as caught:
+        process_output(GenerateContentResponse(candidates=candidates))
+    view = describe_failure(*_fail(tmp_path, caught.value), can_generate=True)
+    assert "empty reply" in view.message
 
 
 def test_reopened_session_never_offers_a_new_request(tmp_path):

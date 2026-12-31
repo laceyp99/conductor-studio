@@ -44,6 +44,14 @@ _OUTPUT_TOKEN_LIMIT = "output token limit"
 # Pydantic's text for JSON that stops partway. Core drops the provider's own
 # "hit the output limit" flag, so a reply cut off mid-JSON is the sign of it.
 _CUT_OFF_REPLY = "eof while parsing"
+# How an empty reply reads: Pydantic's text for OpenAI and OpenRouter, then Core's
+# for Google and Ollama. Anthropic's counts as a missing tool call.
+_EMPTY_REPLY = (
+    "eof while parsing a value at line 1 column 0",
+    "did not include any candidates",
+    "did not include generated content",
+    "did not include final loop content",
+)
 # Codes for spent balances, reached spending limits and inactive billing. OpenAI
 # and Anthropic send most of them as rate limits, which waiting would not fix.
 _OUT_OF_CREDIT_CODES = {
@@ -252,6 +260,8 @@ def _out_of_credit(error: conductor_core.ProviderError) -> bool:
 def _provider_code(error: conductor_core.ProviderError) -> FailureCode:
     if isinstance(error, conductor_core.ProviderResponseError):
         detail = str(error).lower()
+        if any(text in detail for text in _EMPTY_REPLY):
+            return FailureCode.EMPTY_REPLY
         if _OUTPUT_TOKEN_LIMIT in detail or _CUT_OFF_REPLY in detail:
             return FailureCode.OUTPUT_LIMIT
         if _MISSING_TOOL_CALL in detail:

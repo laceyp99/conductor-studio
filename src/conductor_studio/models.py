@@ -70,6 +70,7 @@ class FailureCode(StrEnum):
     CONTEXT_LENGTH = "context_length"
     OUTPUT_LIMIT = "output_limit"
     NO_TOOL_CALL = "no_tool_call"
+    EMPTY_REPLY = "empty_reply"
     BAD_RESPONSE = "bad_response"
     SESSION_NOT_SAVED = "session_not_saved"
 

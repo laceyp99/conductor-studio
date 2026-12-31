@@ -79,6 +79,11 @@ _ERRORS: dict[FailureCode, ErrorView] = {
         "Generating again may succeed.",
         ErrorAction.GENERATE_AGAIN,
     ),
+    FailureCode.EMPTY_REPLY: ErrorView(
+        "The model sent back an empty reply.",
+        "Generate again, or choose another model if it keeps happening.",
+        ErrorAction.GENERATE_AGAIN,
+    ),
     FailureCode.BAD_RESPONSE: ErrorView(
         "The model's response did not contain the requested number of valid variations.",
         "Generating again may succeed.",
