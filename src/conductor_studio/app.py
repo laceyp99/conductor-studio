@@ -1419,18 +1419,13 @@ def create_app(
             favorite_audio_retry,
         ]
 
-        def history_update(
-            selected: str | None = None, *, view: LibraryView | None = None
-        ) -> dict[str, Any]:
-            """Refresh the cards, clearing ``selected`` only if its session is gone.
+        def history_update(view: LibraryView | None = None) -> dict[str, Any]:
+            """Refresh the cards; the browser drops a selection that is gone.
 
-            Other refreshes leave the value alone, so a response cannot undo a
-            card the user clicked while the request was running.
+            Leaving the value out keeps a card the user clicked while this
+            request was running.
             """
-            cards = list((view or controller.history()).history_cards)
-            if selected and all(card["id"] != selected for card in cards):
-                return _update(None, cards=cards)
-            return _update(cards=cards)
+            return _update(cards=list((view or controller.history()).history_cards))
 
         def refreshed_favorites(
             selected: str | None,
@@ -1594,13 +1589,12 @@ def create_app(
         def refresh_library(
             selected: str | None,
             previous: tuple[str, ...],
-            history_selected: str | None,
             audio_path: str | None = None,
             *,
             entering: bool = False,
         ) -> tuple[Any, ...]:
             return (
-                history_update(history_selected),
+                history_update(),
                 *refreshed_favorites(
                     selected,
                     previous,
@@ -1611,7 +1605,7 @@ def create_app(
             )
 
         app.load(
-            lambda: refresh_library(None, (), None, entering=True),
+            lambda: refresh_library(None, (), entering=True),
             None,
             [history_choice, *favorite_outputs],
             api_visibility="private",
@@ -1622,7 +1616,6 @@ def create_app(
                 [
                     favorite_selection,
                     favorite_order,
-                    history_choice,
                     favorite_audio_path,
                 ],
                 [history_choice, *favorite_outputs],
@@ -1634,7 +1627,6 @@ def create_app(
         def refresh_after_audio_retry(
             selected: str | None,
             previous: tuple[str, ...],
-            history_selected: str | None,
             audio_path: str | None,
             retried: str | None,
         ) -> tuple[Any, ...]:
@@ -1643,7 +1635,6 @@ def create_app(
             return refresh_library(
                 selected,
                 previous,
-                history_selected,
                 None if selected == retried else audio_path,
             )
 
@@ -1653,7 +1644,6 @@ def create_app(
                 [
                     favorite_selection,
                     favorite_order,
-                    history_choice,
                     favorite_audio_path,
                     audio_retry_selection,
                 ],
@@ -1673,13 +1663,13 @@ def create_app(
             try:
                 return (
                     *_view_values(controller.reopen(selected)),
-                    history_update(selected),
+                    history_update(),
                     "",
                 )
             except (StorageError, ContainmentError, OSError):
                 return (
                     *([_skip()] * len(app_outputs)),
-                    {**history_update(), "value": None},
+                    history_update(),
                     "That session is unavailable. History was refreshed.",
                 )
 
@@ -1690,10 +1680,10 @@ def create_app(
             api_visibility="private",
         ).then(
             fn=None,
-            inputs=history_choice,
-            # Opening fails by clearing the selection; keep its notice in view.
-            js="""selected => {
-                if (selected) document.getElementById("results")
+            inputs=history_notice,
+            # A notice means nothing opened, so keep it in view.
+            js="""notice => {
+                if (!notice) document.getElementById("results")
                     .scrollIntoView({behavior: "smooth"});
             }""",
             api_visibility="private",
@@ -1701,12 +1691,12 @@ def create_app(
 
         def show_peek(
             selected: str | None,
-            slot_id: str | None,
+            variant: str | None,
             loaded: tuple[Any, ...] | None,
         ) -> tuple[Any, ...]:
             # Keep the chosen variant only while its session stays selected.
-            same_session = bool(loaded) and loaded[0] == selected
-            view = controller.peek(selected, slot_id if same_session else None)
+            owner, _, slot_id = (variant or "").partition("|")
+            view = controller.peek(selected, slot_id if owner == selected else None)
             card = view.card
             key = (
                 (selected, card.slot_id, card.audio_path, card.piano_roll is not None)
@@ -1724,7 +1714,10 @@ def create_app(
                 if unchanged
                 else _piano_roll_value(card.piano_roll if card else None),
                 _skip() if unchanged else card.audio_path if card else None,
-                _update(card.slot_id if card else None, cards=list(view.variants)),
+                _update(
+                    f"{selected}|{card.slot_id}" if card else None,
+                    cards=list(view.variants),
+                ),
                 _update(visible=bool(card)),
                 key,
             )
@@ -1778,7 +1771,6 @@ def create_app(
             selected: str | None,
             previous: tuple[str, ...],
             session: str | None,
-            history_selected: str | None,
             chosen: str | None,
         ) -> tuple[Any, ...]:
             from .services import ActiveSessionError
@@ -1824,7 +1816,7 @@ def create_app(
             return (
                 *refreshed_favorites(selected, previous, notice=notice),
                 *batch_values,
-                history_update(history_selected),
+                history_update(),
             )
 
         unfavorite.click(
@@ -1833,7 +1825,6 @@ def create_app(
                 favorite_selection,
                 favorite_order,
                 active_session,
-                history_choice,
                 favorite_choice,
             ],
             [*favorite_outputs, *app_outputs, history_choice],
@@ -1875,15 +1866,12 @@ def create_app(
         def refresh_after_favorite_retry(
             selected: str | None,
             previous: tuple[str, ...],
-            history_selected: str | None,
             audio_path: str | None,
             retried: str | None,
             session: str | None,
         ) -> tuple[Any, ...]:
             values = list(
-                refresh_after_audio_retry(
-                    selected, previous, history_selected, audio_path, retried
-                )
+                refresh_after_audio_retry(selected, previous, audio_path, retried)
             )
             values[11] = _skip()  # keep the retry notice
             batch: list[Any] = [_skip()] * len(app_outputs)
@@ -1906,7 +1894,6 @@ def create_app(
             [
                 favorite_selection,
                 favorite_order,
-                history_choice,
                 favorite_audio_path,
                 audio_retry_selection,
                 active_session,
@@ -2001,7 +1988,7 @@ def create_app(
         )
         history_tab.select(
             history_update,
-            history_choice,
+            None,
             history_choice,
             api_visibility="private",
             concurrency_limit=1,
@@ -2035,7 +2022,7 @@ def create_app(
                     "session's files, then try deleting it again.</p></div></div>"
                 )
             return (
-                history_update(selected, view=view),
+                history_update(view),
                 *refreshed_favorites(favorite, previous, notice=view.notice),
                 notice,
                 *results_values,

@@ -317,17 +317,16 @@ def test_refresh_clears_audio_that_disappeared_and_preserves_history_selection(
     order = tuple(value for _, value in view.choices)
     assert view.card.audio_path
     refresh = callback(app, "refresh_library")
-    preserved = refresh(selected, order, newer.session_id, view.card.audio_path)
+    preserved = refresh(selected, order, view.card.audio_path)
     assert "value" not in preserved[0]  # a refresh never rewrites a live selection
     assert preserved[7] == {"__type__": "update"}  # unchanged audio source
     audio.unlink()
-    missing = refresh(selected, order, "missing")
-    assert missing[0]["value"] is None
+    missing = refresh(selected, order)
     assert missing[7] is None
     assert "audio preview" in missing[5]["value"]
     assert missing[12] is None
     audio.write_bytes(b"ID3")
-    restored = refresh(selected, order, newer.session_id, missing[12])
+    restored = refresh(selected, order, missing[12])
     assert restored[7] == view.card.audio_path
     assert restored[12] == view.card.audio_path
 
@@ -338,7 +337,7 @@ def test_unfavorite_callback_refreshes_sidebar_batch_labels_and_history(favorite
     view = controller.favorites_view(selected)
     order = tuple(value for _, value in view.choices)
     result = callback(app, "unfavorite_event")(
-        selected, order, newer.session_id, newer.session_id, selected
+        selected, order, newer.session_id, selected
     )
     assert not store.load(newer.session_id).slot("01").favorite
     assert result[1] == identity(newer, "03")
@@ -355,7 +354,7 @@ def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(
     chosen = identity(older, "03")
     order = tuple(value for _, value in controller.favorites_view(selected).choices)
     result = callback(app, "unfavorite_event")(
-        selected, order, newer.session_id, newer.session_id, chosen
+        selected, order, newer.session_id, chosen
     )
     assert store.load(newer.session_id).slot("01").favorite
     assert store.load(older.session_id).slot("03").favorite
@@ -368,9 +367,7 @@ def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(
     settled = callback(app, "select_favorite")(chosen, order)
     source = callback(app, "open_source_event")(settled[1], settled[2], chosen)
     assert source[CARD_OUTPUTS + 1] == older.session_id
-    callback(app, "unfavorite_event")(
-        settled[1], settled[2], newer.session_id, newer.session_id, chosen
-    )
+    callback(app, "unfavorite_event")(settled[1], settled[2], newer.session_id, chosen)
     assert not store.load(older.session_id).slot("03").favorite
     assert store.load(newer.session_id).slot("01").favorite
 
@@ -410,7 +407,7 @@ def test_retry_completion_refreshes_favorite_opened_during_audio_work(
     stream = callback(app, "retry")(newer.session_id)
     try:
         initial = next(stream)
-        busy = callback(app, "refresh_library")(selected, order, newer.session_id)
+        busy = callback(app, "refresh_library")(selected, order)
         assert busy[7] is None
         assert busy[9]["interactive"] is False
     finally:
@@ -426,9 +423,7 @@ def test_retry_completion_refreshes_favorite_opened_during_audio_work(
     completion = next(
         dep for dep in config["dependencies"] if dep["trigger_after"] == retry["id"]
     )
-    refreshed = app.fns[completion["id"]].fn(
-        selected, order, newer.session_id, None, initial[-1]
-    )
+    refreshed = app.fns[completion["id"]].fn(selected, order, None, initial[-1])
     assert refreshed[2] == selected
     assert refreshed[9]["interactive"] is True
     if succeeds:
@@ -467,7 +462,7 @@ def test_audio_completion_preserves_other_loops_but_reloads_the_retried_loop(
         store.save(manifest)
         audio.unlink()
     refreshed = callback(app, "refresh_after_audio_retry")(
-        selected, order, older.session_id, view.card.audio_path, retried
+        selected, order, view.card.audio_path, retried
     )
     assert refreshed[2] == selected
     assert refreshed[9]["interactive"] is True
@@ -521,7 +516,7 @@ def test_favorite_retry_recovers_unavailable_audio_without_generation(
     current = selected if user_stayed else identity(older, "01")
     session = newer.session_id if user_stayed else older.session_id
     refreshed = callback(app, "refresh_after_favorite_retry")(
-        current, order, None, None, retried, session
+        current, order, None, retried, session
     )
     assert refreshed[2] == current
     assert refreshed[9]["interactive"] is True
@@ -654,7 +649,6 @@ def test_stale_delete_reconciles_only_the_deleted_display(
 
     values = delete(newer.session_id, displayed, None, ())
 
-    assert values[0]["value"] is None
     assert newer.session_id not in {card["id"] for card in values[0]["cards"]}
     assert values[14] == "This session was already deleted or is missing."
     results = values[15:]
@@ -691,7 +685,7 @@ def test_failed_delete_keeps_selection_and_shows_retry_banner(
     assert store.load(newer.session_id)
 
     retried = delete(newer.session_id, newer.session_id, None, ())
-    assert retried[0]["value"] is None
+    assert newer.session_id not in {card["id"] for card in retried[0]["cards"]}
     assert retried[14] == ""
     assert retried[15:][CARD_OUTPUTS + 1] is None
     assert not store.session_dir(newer.session_id).exists()

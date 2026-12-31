@@ -98,20 +98,24 @@ def test_peek_follows_the_card_then_keeps_the_chosen_variant(store, callbacks):
     second = _save(store, 2)
 
     title, _, roll, _, variants, body, loaded = show_peek(first.session_id, None, None)
+    ids = [f"{first.session_id}|{slot.slot_id}" for slot in first.slots]
     assert "same prompt" in title
     assert roll is not None
-    assert variants["value"] == "02"
-    assert [card["id"] for card in variants["cards"]] == ["01", "02", "03", "04"]
+    assert variants["value"] == ids[1]
+    assert [card["id"] for card in variants["cards"]] == ids
     assert body["visible"] is True
 
-    chosen = show_peek(first.session_id, "01", loaded)
-    assert chosen[4]["value"] == "01"
+    chosen = show_peek(first.session_id, ids[0], loaded)
+    assert chosen[4]["value"] == ids[0]
     # Refreshing the same loop leaves its roll and player untouched.
-    refreshed = show_peek(first.session_id, "01", chosen[6])
+    refreshed = show_peek(first.session_id, ids[0], chosen[6])
     assert refreshed[2] == refreshed[3] == {"__type__": "update"}
-    # Another session starts from its own cover, not the previous variant.
-    other = show_peek(second.session_id, "02", refreshed[6])
-    assert other[4]["value"] == "01"
+    # Another session starts from its own cover, even when an overlapping event
+    # already loaded it and this one still carries the previous variant.
+    other = show_peek(second.session_id, ids[3], refreshed[6])
+    assert other[4]["value"] == f"{second.session_id}|01"
+    late = show_peek(second.session_id, ids[3], other[6])
+    assert late[4]["value"] == f"{second.session_id}|01"
 
 
 def test_peek_clears_for_no_selection_and_reports_a_deleted_session(store, callbacks):
@@ -120,19 +124,10 @@ def test_peek_clears_for_no_selection_and_reports_a_deleted_session(store, callb
     loaded = show_peek(manifest.session_id, None, None)[6]
     shutil.rmtree(store.session_dir(manifest.session_id))
     for selected, message in ((manifest.session_id, "unavailable"), (None, "Select")):
-        title, _, _, audio, variants, body, state = show_peek(selected, "01", loaded)
+        title, _, _, audio, variants, body, state = show_peek(
+            selected, f"{manifest.session_id}|01", loaded
+        )
         assert message in title
         assert (audio, state) == (None, None)
         assert (variants["value"], variants["cards"]) == (None, [])
         assert body["visible"] is False
-
-
-def test_history_refresh_clears_only_a_selection_that_is_gone(store, callbacks):
-    history_update = callbacks["history_update"]
-    manifest = _save(store, 1)
-    # The user may click a card while a refresh is running, so its response
-    # must not carry a value unless the selected session disappeared.
-    assert "value" not in history_update(None)
-    assert "value" not in history_update(manifest.session_id)
-    shutil.rmtree(store.session_dir(manifest.session_id))
-    assert history_update(manifest.session_id)["value"] is None

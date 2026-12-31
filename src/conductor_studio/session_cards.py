@@ -13,8 +13,7 @@ from typing import Any
 from .models import SessionManifest, VariantSlot
 from .storage import StorageError
 
-# Selecting a card updates the value. ``watch`` reports server-side card changes
-# so the peek panel can follow stars, retried audio and finished generations.
+# Selecting a card updates the value.
 CARD_JS = """
 element.addEventListener('click', event => {
     const card = event.target.closest('[data-id]');
@@ -22,11 +21,13 @@ element.addEventListener('click', event => {
     props.value = card.dataset.id;
     trigger('input');
 });
-watch(['cards'], () => trigger('refresh'));
 """
 
 # Filters stay in the browser. They are not declared as component props because
 # Gradio resets every declared prop whenever the server updates one of them.
+# Only the browser knows the current selection and filter, so it clears the ones
+# that new cards no longer support. ``refresh`` then lets the peek panel follow
+# stars, retried audio and finished generations.
 HISTORY_JS = (
     CARD_JS
     + """
@@ -39,6 +40,16 @@ element.addEventListener('click', event => {
 element.addEventListener('change', event => {
     if (event.target.matches('select')) props.modelFilter = event.target.value;
 });
+watch(['cards'], () => {
+    if (props.value && !props.cards.some(card => card.id === props.value))
+        props.value = '';
+    if (!props.cards.some(card => card.model === props.modelFilter))
+        props.modelFilter = '';
+    // Options are updated in place, so the browser keeps the old position.
+    const select = element.querySelector('select');
+    if (select) select.value = props.modelFilter;
+    trigger('refresh');
+});
 """
 )
 
@@ -47,8 +58,7 @@ HISTORY_TEMPLATE = """${(() => {
     const text = raw => raw.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`);
     const starred = typeof starredOnly !== 'undefined' && starredOnly;
     const models = [...new Set(cards.map(card => card.model))].sort();
-    const wanted = typeof modelFilter === 'undefined' ? '' : modelFilter;
-    const model = models.includes(wanted) ? wanted : '';
+    const model = typeof modelFilter === 'undefined' ? '' : modelFilter;
     const shown = cards.filter(card =>
         (!starred || card.starred) && (!model || card.model === model));
     const chip = (on, label) => `<button type="button" class="history-chip"
@@ -58,8 +68,8 @@ HISTORY_TEMPLATE = """${(() => {
         ${chip(true, `★ Starred ${cards.filter(card => card.starred).length}`)}
         <select class="history-chip" aria-label="Filter by model">
             <option value="">All models</option>
-            ${models.map(name => `<option value="${text(name)}"
-                ${name === model ? 'selected' : ''}>${text(name)}</option>`).join('')}
+            ${models.map(name => `<option
+                value="${text(name)}">${text(name)}</option>`).join('')}
         </select></div>
     <div class="session-grid">${shown.map(card => `<button type="button"
         class="loop-card" data-id="${card.id}"
@@ -125,9 +135,10 @@ def session_card(store: Any, manifest: SessionManifest) -> dict[str, Any]:
 
 
 def variant_card(store: Any, session_id: str, slot: VariantSlot) -> dict[str, Any]:
+    """Build a variant card whose ID names its session, so it cannot go stale."""
     star = ' <span class="card-star" aria-label="starred">★</span>'
     return {
-        "id": slot.slot_id,
+        "id": f"{session_id}|{slot.slot_id}",
         "html": (
             f"{_thumbnail(store, session_id, slot)}"
             f'<span class="card-line"><span>Variant {int(slot.slot_id)}'
