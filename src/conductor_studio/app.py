@@ -53,6 +53,8 @@ body { background:var(--studio-ink); }
 #variant-grid { display:grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap:1rem; padding:.5rem; align-items:start; }
 #variant-grid > .variant-card { width:100% !important; min-width:0 !important; flex:none !important; }
 .variant-card { min-width:0 !important; border:1px solid var(--studio-line); border-radius:14px; padding:1rem; background:var(--studio-panel); }
+/* Cards stay dark in light mode, so their text must stay light. */
+.variant-card .prose { --body-text-color:#f4f4f5; }
 .piano-roll .modebar { left:2px !important; right:auto !important; top:2px !important; display:flex; flex-direction:column; }
 .piano-roll .modebar-group { display:flex !important; flex-direction:column !important; padding:0 !important; }
 .piano-roll .modebar-btn { width:20px !important; height:20px !important; padding:2px !important; }
@@ -80,7 +82,7 @@ body { background:var(--studio-ink); }
 #favorites-sidebar { min-width:240px !important; flex:1 !important; flex-wrap:nowrap !important; max-height:640px; overflow-y:auto; border:1px solid var(--studio-line); border-radius:14px; padding:.7rem; }
 #favorites-sidebar > * { flex-shrink:0; }
 #favorites-sidebar label { white-space:normal !important; overflow-wrap:anywhere; }
-#favorites-sidebar label:has(input:checked) { border:2px solid #91bfff !important; background:#263c59 !important; font-weight:700; }
+#favorites-sidebar label:has(input:checked) { border:2px solid #91bfff !important; background:#263c59 !important; color:#f4f4f5 !important; font-weight:700; }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
