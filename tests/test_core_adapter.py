@@ -314,7 +314,7 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
                 "effort or turn thinking off",
             ),
             ErrorCategory.VALIDATION,
-            "lower or turn off thinking",
+            "Lower or turn off thinking",
         ),
         (
             TimeoutError("api_key=sk-super-secret provider payload"),

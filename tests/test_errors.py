@@ -77,12 +77,12 @@ def test_core_errors_name_the_problem_and_one_action(
     assert "secret payload" not in f"{view} {failure}"
 
 
-def test_output_limit_points_at_generation_parameters(tmp_path):
+def test_output_limit_explains_what_to_change(tmp_path):
     error = conductor_core.ProviderResponseError(
         "OpenRouter", "the model reached its output token limit"
     )
     view = describe_failure(*_fail(tmp_path, error), can_generate=True)
-    assert "Generation Parameters" in view.next_step
+    assert "thinking" in view.next_step
     assert view.action is None
 
 

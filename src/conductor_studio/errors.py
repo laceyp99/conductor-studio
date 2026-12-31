@@ -64,13 +64,12 @@ _ERRORS: dict[FailureCode, ErrorView] = {
     ),
     FailureCode.CONTEXT_LENGTH: ErrorView(
         "The model ran out of context before finishing all variations.",
-        "Under Generation Parameters, lower or turn off thinking, choose a model "
+        "Lower or turn off thinking, choose a model "
         "with a larger context, or raise the Ollama context size in Advanced Settings.",
     ),
     FailureCode.OUTPUT_LIMIT: ErrorView(
         "The model hit its output token limit before finishing all variations.",
-        "Under Generation Parameters, lower or turn off thinking, or choose a model "
-        "with a larger output limit.",
+        "Lower or turn off thinking, or choose a model with a larger output limit.",
     ),
     FailureCode.NO_TOOL_CALL: ErrorView(
         "The model did not call the MIDI tool, so no variations were returned.",
