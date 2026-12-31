@@ -134,6 +134,46 @@ def _wrapped(kind, provider, message="rejected", **fields):
             ErrorAction.OPEN_SETTINGS,
         ),
         (
+            _wrapped(
+                "Request",
+                "Anthropic",
+                "You have reached your specified workspace API usage limits.",
+                status_code=400,
+            ),
+            "spending limit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped(
+                "RateLimit",
+                "Google",
+                "Your project has exceeded its monthly spending cap.",
+                code=429,
+            ),
+            "spending limit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped(
+                "RateLimit",
+                "Google",
+                "Your prepayment credits are depleted.",
+                code=429,
+            ),
+            "spending limit",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped(
+                "RateLimit",
+                "Google",
+                "You exceeded your current quota.",
+                code=429,
+            ),
+            "limiting requests",
+            ErrorAction.GENERATE_AGAIN,
+        ),
+        (
             _wrapped("RateLimit", "OpenAI", status_code=429, type="requests"),
             "limiting requests",
             ErrorAction.GENERATE_AGAIN,

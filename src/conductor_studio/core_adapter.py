@@ -66,8 +66,16 @@ _OUT_OF_CREDIT_CODES = {
     "enforced_spend_limit_reached",
     "contract_spend_limit_reached",
 }
-# Anthropic can also report these as a plain bad request, known only by its text.
-_OUT_OF_CREDIT_TEXT = ("credit balance is too low", "specified api usage limits")
+# Anthropic can also report these as a plain bad request, and Google as a rate
+# limit, known only by their text. Google's "exceeded your current quota" is left
+# out because ordinary rate limits use it too.
+_OUT_OF_CREDIT_TEXT = (
+    "credit balance is too low",
+    "specified api usage limits",
+    "specified workspace api usage limits",
+    "monthly spending cap",
+    "prepayment credits are depleted",
+)
 # Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
 _MIDI_FAILED = "midi_failed"
