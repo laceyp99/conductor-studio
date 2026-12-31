@@ -82,20 +82,29 @@ def identity(manifest, slot):
     return f"{manifest.session_id}|{slot}"
 
 
+def card_ids(view):
+    return tuple(card["id"] for card in view.cards)
+
+
+def current(update):
+    """IDs of the cards the server marks as shown."""
+    return [card["id"] for card in update["cards"] if card["current"]]
+
+
 def test_collection_orders_by_session_and_open_selects_top(favorites):
     controller, _, older, newer = favorites
     view = controller.favorites_view(entering=True)
-    assert [value for _, value in view.choices] == [
+    assert card_ids(view) == (
         identity(newer, "01"),
         identity(newer, "03"),
         identity(older, "01"),
         identity(older, "03"),
-    ]
+    )
     assert view.selection == identity(newer, "01")
     assert view.card.slot_id == "01"
-    assert "Loop set 2" in view.choices[0][0]
-    assert "Variant 1" in view.choices[0][0]
-    assert "2026-10-02" in view.choices[0][0]
+    for detail in ("Loop set 2", "Variant 1", "2026-10-02"):
+        assert detail in view.cards[0]["html"]
+    assert [card["current"] for card in view.cards] == [True, False, False, False]
 
 
 def test_refresh_keeps_identity_but_tab_entry_selects_top(favorites):
@@ -105,9 +114,9 @@ def test_refresh_keeps_identity_but_tab_entry_selects_top(favorites):
     assert initial.selection == selected
     # Another browser's selection must not affect a refresh in this one.
     assert controller.favorites_view(identity(newer, "01")).selection != selected
-    assert controller.favorites_view(selected, initial.choices).selection == selected
+    assert controller.favorites_view(selected, card_ids(initial)).selection == selected
     assert controller.favorites_view(
-        selected, initial.choices, entering=True
+        selected, card_ids(initial), entering=True
     ).selection == identity(newer, "01")
 
 
@@ -115,27 +124,27 @@ def test_unfavorite_selects_next_then_previous_then_empty(favorites):
     controller, store, older, newer = favorites
     current = controller.favorites_view(identity(newer, "03"))
     controller.toggle_favorite(newer.session_id, "03")
-    updated = controller.favorites_view(current.selection, current.choices)
+    updated = controller.favorites_view(current.selection, card_ids(current))
     assert updated.selection == identity(older, "01")
     current = controller.favorites_view(identity(older, "03"))
     controller.toggle_favorite(older.session_id, "03")
-    updated = controller.favorites_view(current.selection, current.choices)
+    updated = controller.favorites_view(current.selection, card_ids(current))
     assert updated.selection == identity(older, "01")
     for manifest, slot in store.favorites():
         store.set_favorite(manifest.session_id, slot, False)
-    empty = controller.favorites_view(updated.selection, updated.choices)
+    empty = controller.favorites_view(updated.selection, card_ids(updated))
     assert empty.selection is None
     assert empty.card is None
-    assert "No favorite loops yet." in empty.notice
+    assert "No favorite loops yet." in empty.title
 
 
 def test_delete_removes_source_favorites_and_clears_stale_selection(favorites):
     controller, _, older, newer = favorites
     before = controller.favorites_view(identity(newer, "01"))
     controller.delete_session(newer.session_id)
-    after = controller.favorites_view(before.selection, before.choices)
+    after = controller.favorites_view(before.selection, card_ids(before))
     assert after.selection == identity(older, "01")
-    assert all(newer.session_id not in value for _, value in after.choices)
+    assert all(newer.session_id not in value for value in card_ids(after))
     assert controller.reopen(older.session_id).session_id == older.session_id
 
 
@@ -143,9 +152,9 @@ def test_star_persists_only_one_variation_and_refreshes_collection(favorites):
     controller, store, _, newer = favorites
     before = controller.favorites_view(identity(newer, "01"))
     controller.toggle_favorite(newer.session_id, "02")
-    after = controller.favorites_view(before.selection, before.choices)
+    after = controller.favorites_view(before.selection, card_ids(before))
     assert after.selection == before.selection
-    assert identity(newer, "02") in [value for _, value in after.choices]
+    assert identity(newer, "02") in card_ids(after)
     assert [slot.favorite for slot in store.load(newer.session_id).slots] == [
         True,
         True,
@@ -277,10 +286,12 @@ def callback(app, name):
 def test_source_callback_loads_history_and_handles_deleted_source(favorites, app):
     controller, _, _, newer = favorites
     view = controller.favorites_view(identity(newer, "03"))
-    order = tuple(value for _, value in view.choices)
+    order = card_ids(view)
     result = callback(app, "open_source_event")(view.selection, order, view.selection)
     assert result[0]["value"] == newer.session_id
     assert result[1]["value"] == view.selection  # the favorite, not the cover loop
+    # An unopened History tab cannot draw a value without its cards.
+    assert view.selection in {card["id"] for card in result[1]["cards"]}
     assert result[2].selected == "history"
     controller.delete_session(newer.session_id)
     stale = callback(app, "open_source_event")(view.selection, order, view.selection)
@@ -291,10 +302,12 @@ def test_source_callback_loads_history_and_handles_deleted_source(favorites, app
 def test_stale_sidebar_click_reconciles_visible_selection(favorites, app):
     controller, store, older, newer = favorites
     view = controller.favorites_view(identity(newer, "03"))
-    order = tuple(value for _, value in view.choices)
+    order = card_ids(view)
     store.set_favorite(newer.session_id, "03", False)
     result = callback(app, "select_favorite")(view.selection, order)
-    assert result[0]["value"] == identity(older, "01")
+    assert current(result[0]) == [identity(older, "01")]
+    # The browser moves the highlight, so a newer click is never overwritten.
+    assert "value" not in result[0]
     assert result[1] == identity(older, "01")
     assert view.selection not in result[2]
 
@@ -313,7 +326,7 @@ def test_refresh_clears_audio_that_disappeared_and_preserves_history_selection(
     audio.write_bytes(b"ID3")
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
-    order = tuple(value for _, value in view.choices)
+    order = card_ids(view)
     assert view.card.audio_path
     refresh = callback(app, "refresh_library")
     preserved = refresh(selected, order, view.card.audio_path)
@@ -334,7 +347,7 @@ def test_unfavorite_callback_refreshes_sidebar_batch_labels_and_history(favorite
     controller, store, _, newer = favorites
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
-    order = tuple(value for _, value in view.choices)
+    order = card_ids(view)
     result = callback(app, "unfavorite_event")(
         selected, order, newer.session_id, selected
     )
@@ -351,7 +364,7 @@ def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(
     controller, store, older, newer = favorites
     selected = identity(newer, "01")
     chosen = identity(older, "03")
-    order = tuple(value for _, value in controller.favorites_view(selected).choices)
+    order = card_ids(controller.favorites_view(selected))
     result = callback(app, "unfavorite_event")(
         selected, order, newer.session_id, chosen
     )
@@ -402,7 +415,7 @@ def test_retry_completion_refreshes_favorite_opened_during_audio_work(
 
     monkeypatch.setattr(controller.service, "adapter_factory", lambda *args: Adapter())
     selected = identity(newer, "01")
-    order = tuple(value for _, value in controller.favorites_view(selected).choices)
+    order = card_ids(controller.favorites_view(selected))
     stream = callback(app, "retry")(newer.session_id)
     try:
         initial = next(stream)
@@ -448,7 +461,7 @@ def test_audio_completion_preserves_other_loops_but_reloads_the_retried_loop(
     audio.write_bytes(b"ID3")
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
-    order = tuple(value for _, value in view.choices)
+    order = card_ids(view)
     retried = {
         "selected": selected,
         "other_slot": identity(newer, "03"),
@@ -506,7 +519,7 @@ def test_favorite_retry_recovers_unavailable_audio_without_generation(
     selected = identity(newer, "01")
     view = controller.favorites_view(selected)
     assert view.card.audio_retry_visible
-    order = tuple(value for _, value in view.choices)
+    order = card_ids(view)
     retry = callback(app, "retry_favorite_audio")
     busy, (retried, notice, *_) = retry(selected, selected)
     assert busy[2]["interactive"] is False
@@ -537,22 +550,24 @@ def test_refresh_media_republishes_restored_midi_and_keeps_selection(favorites, 
     selected = identity(older, "03")
     midi = store.session_dir(older.session_id) / older.slot("03").artifacts.midi
     midi.unlink()
-    order = tuple(value for _, value in controller.favorites_view(selected).choices)
+    order = card_ids(controller.favorites_view(selected))
     refresh = callback(app, "refresh_favorite_media")
     missing = refresh(selected, order)
     assert missing[1] == selected
-    assert missing[7]["visible"] is False
+    assert missing[7]["interactive"] is False
     assert "MIDI" in missing[4]["value"]
     midi.write_bytes(b"MThd")
     restored = refresh(selected, order)
     assert restored[1] == selected
-    assert restored[7]["visible"] is True
+    assert restored[7]["interactive"] is True
     assert restored[4]["visible"] is False
 
 
 def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(app):
     config = app.get_config_file()
-    sidebar = next(c for c in config["components"] if c["type"] == "radio")
+    sidebar = next(
+        c for c in config["components"] if c["props"].get("elem_id") == "favorite-loops"
+    )
 
     def handlers(name):
         return [

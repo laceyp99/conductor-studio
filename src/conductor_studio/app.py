@@ -22,10 +22,13 @@ from .models import (
 )
 from .session_cards import (
     CARD_JS,
+    FAVORITES_JS,
+    FAVORITES_TEMPLATE,
     HISTORY_JS,
     HISTORY_TEMPLATE,
     VARIANT_TEMPLATE,
     cover_slot,
+    favorite_card,
     session_card,
     variant_card,
 )
@@ -65,34 +68,38 @@ body { background:var(--studio-ink); }
 .library-main { min-width:0 !important; flex:3 !important; }
 .library-sidebar { min-width:240px !important; flex:1 !important; flex-wrap:nowrap !important; border:1px solid var(--studio-line); border-radius:14px; padding:.7rem; }
 .dark .library-sidebar { color-scheme:dark; }
-#favorites-sidebar { max-height:640px; overflow-y:auto; }
-#favorites-sidebar > * { flex-shrink:0; }
-#favorites-sidebar label { white-space:normal !important; overflow-wrap:anywhere; }
-#favorites-sidebar label:has(input:checked) { border:2px solid #91bfff !important; background:#263c59 !important; font-weight:700; }
 #history-layout .history-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-bottom:.8rem; }
 #history-layout .history-chip { width:auto; max-width:100%; border:1px solid var(--border-color-primary); border-radius:99px; padding:.3rem .8rem; background-color:var(--block-background-fill); color:var(--body-text-color); font-size:.85rem; line-height:1.4; cursor:pointer; }
 #history-layout select.history-chip { padding-right:2.2rem; }
-#history-layout .session-list { display:grid; gap:.7rem; max-height:520px; overflow-y:auto; padding:3px; }
-#history-layout .variant-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; padding:3px; }
-#history-layout .loop-card { display:block; min-width:0; border:1px solid var(--border-color-primary); border-radius:10px; padding:.5rem; background:var(--block-background-fill); color:color-mix(in srgb, var(--body-text-color) 75%, transparent); font-size:.78rem; line-height:1.5; text-align:left; cursor:pointer; }
-#history-layout .loop-card:hover { border-color:#6f8fbd; }
-#history-layout [aria-pressed=true] { border-color:#91bfff; background:#263c59; color:#dbe6f5; }
-#history-layout .loop-card[aria-pressed=true] { box-shadow:0 0 0 1px #91bfff; }
-#history-layout :is(.loop-card, .history-chip):focus-visible { outline:2px solid var(--body-text-color); outline-offset:1px; }
+.library-layout .session-list { display:grid; gap:.7rem; max-height:520px; overflow-y:auto; padding:3px; }
+.library-layout .variant-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; padding:3px; }
+.library-layout .loop-card { display:block; min-width:0; border:1px solid var(--border-color-primary); border-radius:10px; padding:.5rem; background:var(--block-background-fill); color:color-mix(in srgb, var(--body-text-color) 75%, transparent); font-size:.78rem; line-height:1.5; text-align:left; cursor:pointer; }
+.library-layout .loop-card:hover { border-color:#6f8fbd; }
+.library-layout [aria-pressed=true] { border-color:#91bfff; background:#263c59; color:#dbe6f5; }
+.library-layout .loop-card[aria-pressed=true] { box-shadow:0 0 0 1px #91bfff; }
+.library-layout :is(.loop-card, .history-chip):focus-visible { outline:2px solid var(--body-text-color); outline-offset:1px; }
 .loop-card svg, .card-blank { display:block; width:100%; height:88px; border-radius:5px; background:#1a1a2e; }
 .variant-strip svg, .variant-strip .card-blank { height:56px; }
 .card-blank { display:grid; place-items:center; color:#aeb9ca; }
 .card-model, .card-prompt { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-model { margin-top:.4rem; color:var(--body-text-color); font-size:.85rem; font-weight:700; }
 [aria-pressed=true] .card-model { color:#fff; }
+.card-variant { white-space:nowrap; font-weight:600; }
 .card-line { display:flex; justify-content:space-between; gap:.4rem; }
 .card-star { color:#a16207; white-space:nowrap; }
 .dark .card-star, [aria-pressed=true] .card-star { color:#ffd166; }
 .card-empty { grid-column:1/-1; margin:0; padding:1rem 0; color:color-mix(in srgb, var(--body-text-color) 75%, transparent); }
+#favorite-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); align-items:stretch; gap:.8rem; }
+#favorite-actions > * { width:100%; min-width:0; height:auto; }
+#favorite-actions .midi-action { background:#2563eb; color:#fff; }
+#favorite-actions .midi-action:hover:not(:disabled) { background:#1d4ed8; }
+#favorite-actions .star-action { box-shadow:inset 0 0 0 1px #d99a1c; background:color-mix(in srgb, #d99a1c 16%, transparent); color:#854d0e; }
+.dark #favorite-actions .star-action { color:#ffd166; }
+#favorite-actions .star-action:hover:not(:disabled) { background:color-mix(in srgb, #d99a1c 30%, transparent); }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
-@media (max-width:600px) { .library-layout { flex-direction:column-reverse !important; } .library-sidebar { width:100% !important; } #favorites-sidebar { max-height:210px; } #history-layout .session-list { max-height:330px; } }
+@media (max-width:600px) { .library-layout { flex-direction:column-reverse !important; } .library-sidebar { width:100% !important; } .library-layout .session-list { max-height:330px; } }
 """
 
 
@@ -141,7 +148,7 @@ class PeekView:
 
 @dataclass(frozen=True)
 class FavoritesView:
-    choices: tuple[tuple[str, str], ...]
+    cards: tuple[dict[str, Any], ...]
     selection: str | None
     card: CardView | None
     title: str = "No favorite loops yet."
@@ -569,23 +576,13 @@ class StudioController:
     def favorites_view(
         self,
         selection: str | None = None,
-        previous: tuple[str, ...] | tuple[tuple[str, str], ...] = (),
+        previous: tuple[str, ...] = (),
         *,
         entering: bool = False,
         notice: str = "",
     ) -> FavoritesView:
         favorites = self.service.favorites()
-        choices = tuple(
-            (
-                f"{m.title} · Variant {int(slot)} · {m.created_at:%Y-%m-%d %H:%M}",
-                f"{m.session_id}|{slot}",
-            )
-            for m, slot in favorites
-        )
-        identities = tuple(value for _, value in choices)
-        previous = tuple(
-            item[1] if isinstance(item, tuple) else item for item in previous
-        )
+        identities = tuple(f"{m.session_id}|{slot}" for m, slot in favorites)
         if entering:
             selection = None
         if selection not in identities:
@@ -606,17 +603,18 @@ class StudioController:
                 selection if selection in identities else next(iter(identities), None)
             )
         if selection is None:
-            return FavoritesView(
-                choices, None, None, notice=notice or "No favorite loops yet."
-            )
-        manifest, slot_id = next(
-            (m, slot) for m, slot in favorites if f"{m.session_id}|{slot}" == selection
-        )
+            return FavoritesView((), None, None, notice=notice)
+        manifest, slot_id = favorites[identities.index(selection)]
         slot = manifest.slot(slot_id)
         published = _slot_paths(self.service.store, manifest, slot)
         card = _card_view(manifest, slot, published, self.service.store)
         return FavoritesView(
-            choices,
+            tuple(
+                favorite_card(
+                    self.service.store, m, m.slot(item), current=identity == selection
+                )
+                for (m, item), identity in zip(favorites, identities, strict=True)
+            ),
             selection,
             card,
             f"### {manifest.title} · Variant {int(slot_id)}\n{manifest.created_at:%Y-%m-%d %H:%M} · {_slot_metadata(manifest)}",
@@ -900,15 +898,16 @@ def _audio_retry_callback(
 def _favorites_values(view: FavoritesView) -> tuple[Any, ...]:
     card = view.card
     return (
-        _update(choices=list(view.choices), value=view.selection),
+        _update(cards=list(view.cards)),
         view.selection,
-        tuple(value for _, value in view.choices),
+        tuple(item["id"] for item in view.cards),
         view.title,
         _update(card.warning if card else "", visible=bool(card and card.warning)),
         _piano_roll_value(card.piano_roll if card else None),
         card.audio_path if card else None,
         _update(
-            card.midi_path if card else None, visible=bool(card and card.midi_path)
+            card.midi_path if card else None,
+            interactive=bool(card and card.midi_path),
         ),
         _update(interactive=bool(card)),
         _update(interactive=bool(card)),
@@ -1262,29 +1261,38 @@ def create_app(
                             queue=False,
                             api_visibility="private",
                         )
-                        with gr.Row():
-                            favorite_midi = gr.DownloadButton(
-                                "Download MIDI", visible=False
-                            )
-                            unfavorite = gr.Button("★ Unfavorite", interactive=False)
+                        with gr.Row(elem_id="favorite-actions"):
                             source_session = gr.Button(
-                                "Open source session", interactive=False
+                                "Open source session",
+                                variant="primary",
+                                interactive=False,
+                            )
+                            favorite_midi = gr.DownloadButton(
+                                "Download MIDI",
+                                interactive=False,
+                                elem_classes=["midi-action"],
+                            )
+                            unfavorite = gr.Button(
+                                "★ Unfavorite",
+                                interactive=False,
+                                elem_classes=["star-action"],
                             )
                             favorite_audio_retry = gr.Button(
                                 "Retry audio", visible=False
                             )
                             refresh_media = gr.Button("Refresh media")
                         favorite_notice = gr.Markdown()
-                    with gr.Column(
-                        elem_id="favorites-sidebar",
-                        elem_classes=["library-sidebar"],
-                        scale=1,
-                    ):
+                    with gr.Column(elem_classes=["library-sidebar"], scale=1):
                         gr.Markdown("### Favorite loops")
-                        favorite_choice = gr.Radio(
-                            label="Select a favorite loop",
-                            show_label=False,
-                            choices=(),
+                        # The value is the selected loop's "session|slot" ID.
+                        favorite_choice = gr.HTML(
+                            label="Favorite loops",
+                            html_template=FAVORITES_TEMPLATE,
+                            js_on_load=FAVORITES_JS,
+                            apply_default_css=False,
+                            padding=False,
+                            elem_id="favorite-loops",
+                            cards=[],
                         )
                 with gr.Tab("Settings", id="settings"):
                     with gr.Row(elem_id="settings-cards"):
@@ -1444,6 +1452,10 @@ def create_app(
                 selected, previous, entering=entering, notice=notice
             )
             values = list(_favorites_values(view))
+            if entering:
+                for card in values[0]["cards"]:
+                    if card["current"]:
+                        card["replaces"] = selected
             idle = not controller.service.generation_active
             values[8] = _update(interactive=bool(view.card) and idle)
             values[12]["interactive"] = idle
@@ -1764,7 +1776,7 @@ def create_app(
             selected: str, previous: tuple[str, ...]
         ) -> tuple[Any, ...]:
             values = list(refreshed_favorites(selected, previous))
-            # Native Radio already marked this choice; leave its scroll position alone.
+            # The browser already highlights this card.
             if values[1] == selected and values[2] == tuple(previous):
                 values[0] = _skip()
             return tuple(values)
@@ -1947,12 +1959,14 @@ def create_app(
 
             if selected and "|" in selected:
                 source_id, slot_id = selected.split("|", 1)
-                if controller.peek(source_id, slot_id).card:
+                view = controller.peek(source_id, slot_id)
+                if view.card:
                     return (
                         {**history_update(), "value": source_id},
                         # Favorites and variants share IDs, so History shows
-                        # this loop first.
-                        _update(value=selected),
+                        # this loop first. An unopened History tab cannot draw
+                        # a value without its cards.
+                        _update(value=selected, cards=list(view.variants)),
                         gr.Tabs(selected="history"),
                         *refreshed_favorites(selected, previous),
                     )
@@ -1987,10 +2001,10 @@ def create_app(
             api_visibility="private",
         )
         favorites_tab.select(
-            lambda selected, previous: refreshed_favorites(
-                selected, previous, entering=True
+            lambda chosen, previous: refreshed_favorites(
+                chosen, previous, entering=True
             ),
-            [favorite_selection, favorite_order],
+            [favorite_choice, favorite_order],
             favorite_outputs,
             api_visibility="private",
             concurrency_limit=1,

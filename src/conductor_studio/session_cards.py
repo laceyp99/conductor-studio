@@ -1,4 +1,4 @@
-"""Clickable loop thumbnails for the History list and its session viewer.
+"""Clickable loop thumbnails for the History and Favorites lists.
 
 Cards are plain data rendered by ``gr.HTML`` templates. The component value is
 the selected card's ID, so callbacks read and write it like a dropdown.
@@ -53,6 +53,20 @@ watch(['cards'], () => {
 """
 )
 
+# Follow the server's choice when the selected favorite is gone, or when opening
+# the tab ``replaces`` it. A card clicked while that request was running is
+# neither, so it stays selected.
+FAVORITES_JS = (
+    CARD_JS
+    + """
+watch(['cards'], () => {
+    const shown = props.cards.find(card => card.current);
+    if (!props.cards.some(card => card.id === props.value)
+        || shown?.replaces === props.value) props.value = shown?.id ?? '';
+});
+"""
+)
+
 HISTORY_TEMPLATE = """${(() => {
     if (!cards.length) return '<p class="card-empty">No saved sessions yet.</p>';
     const text = raw => raw.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`);
@@ -76,6 +90,11 @@ HISTORY_TEMPLATE = """${(() => {
         aria-pressed="${card.id === value}">${card.html}</button>`).join('')
         || '<p class="card-empty">No sessions match these filters.</p>'}</div>`;
 })()}"""
+
+FAVORITES_TEMPLATE = """<div class="session-list">${cards.map(card =>
+    `<button type="button" class="loop-card" data-id="${card.id}"
+        aria-pressed="${card.id === value}">${card.html}</button>`).join('')
+    || '<p class="card-empty">Star a loop to keep it here.</p>'}</div>"""
 
 VARIANT_TEMPLATE = """<div class="variant-strip">${cards.map(card =>
     `<button type="button" class="loop-card" data-id="${card.id}"
@@ -106,31 +125,48 @@ def cover_slot(manifest: SessionManifest) -> VariantSlot:
     )
 
 
-def session_card(store: Any, manifest: SessionManifest) -> dict[str, Any]:
+def _card_html(
+    store: Any, manifest: SessionManifest, slot: VariantSlot, badge: str
+) -> str:
     settings = manifest.settings
+    title = escape(manifest.title)
+    model = escape(settings.model)
+    return (
+        f"{_thumbnail(store, manifest.session_id, slot)}"
+        f'<span class="card-model" title="{model}">{model.rsplit("/", 1)[-1]}</span>'
+        f'<span class="card-line"><span>{escape(settings.key)} '
+        f"{escape(settings.scale)} · {manifest.created_at:%Y-%m-%d}</span>"
+        f"{badge}</span>"
+        f'<span class="card-prompt" title="{title}">{title}</span>'
+    )
+
+
+def session_card(store: Any, manifest: SessionManifest) -> dict[str, Any]:
     stars = sum(slot.favorite for slot in manifest.slots)
     badge = (
         f'<span class="card-star" aria-label="{stars} starred">★ {stars}</span>'
         if stars
         else ""
     )
-    title = escape(manifest.title)
-    model = escape(settings.model)
     return {
         "id": manifest.session_id,
-        "model": settings.model,
+        "model": manifest.settings.model,
         "starred": bool(stars),
         # Any saved change to the session must count as a card change.
         "updated": manifest.updated_at.isoformat(),
-        "html": (
-            f"{_thumbnail(store, manifest.session_id, cover_slot(manifest))}"
-            f'<span class="card-model" title="{model}">'
-            f"{model.rsplit('/', 1)[-1]}</span>"
-            f'<span class="card-line"><span>{escape(settings.key)} '
-            f"{escape(settings.scale)} · {manifest.created_at:%Y-%m-%d}</span>"
-            f"{badge}</span>"
-            f'<span class="card-prompt" title="{title}">{title}</span>'
-        ),
+        "html": _card_html(store, manifest, cover_slot(manifest), badge),
+    }
+
+
+def favorite_card(
+    store: Any, manifest: SessionManifest, slot: VariantSlot, *, current: bool
+) -> dict[str, Any]:
+    """Build a favorite's card; ``current`` marks the loop the server shows."""
+    badge = f'<span class="card-variant">Variant {int(slot.slot_id)}</span>'
+    return {
+        "id": f"{manifest.session_id}|{slot.slot_id}",
+        "current": current,
+        "html": _card_html(store, manifest, slot, badge),
     }
 
 
