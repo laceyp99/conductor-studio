@@ -16,6 +16,7 @@ from conductor_studio.credentials import CredentialStore
 from conductor_studio.errors import ErrorAction, describe_failure
 from conductor_studio.models import (
     ErrorCategory,
+    FailureCode,
     FailureInfo,
     SessionManifest,
     SessionSettings,
@@ -128,6 +129,16 @@ def _wrapped(kind, provider, message="rejected", **fields):
             _wrapped("Request", "OpenRouter", status_code=403),
             "rejected the API key",
             ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped("Request", "Anthropic", status_code=403),
+            "rejected the API key",
+            ErrorAction.OPEN_SETTINGS,
+        ),
+        (
+            _wrapped("Request", "OpenAI", status_code=403),
+            "could not complete",
+            ErrorAction.GENERATE_AGAIN,
         ),
         (
             _wrapped("Request", "OpenRouter", status_code=500),
@@ -262,7 +273,12 @@ def test_storage_error_while_saving_offers_no_button(tmp_path, monkeypatch):
     monkeypatch.setattr(controller.service, "adapter_factory", lambda *_: Adapter())
     error = _generate(controller).error
     assert "could not save" in error.message
+    assert "charged" in error.next_step
     assert error.action is None
+
+    # History explains it the same way.
+    (saved,) = controller.service.store.history()
+    assert saved.batch.failure.code is FailureCode.SESSION_NOT_SAVED
 
 
 def test_unwritable_sessions_folder_says_nothing_was_sent(tmp_path, monkeypatch):

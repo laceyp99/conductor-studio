@@ -31,8 +31,10 @@ and offers a button for the next step:
 | **Generate again** | Timeouts, rate limits, lost connections and unusable replies | Sends one new request with the current form settings, which may incur another charge |
 | **Change model settings** | A model that ran out of context or output tokens | Returns to the model controls |
 
-Studio never presses a button for you. Errors without a known cause have
-no button, because another request may not fix them. Sessions opened from
+Studio never presses a button for you. Storage errors and errors without a
+known cause have no button, because another request may not fix them. If a session
+could not be saved, its [session folder](audio-and-data.md) may still contain
+MIDI files you were charged for. Sessions opened from
 History do not offer **Generate again**. The terminal running Studio has the
 full redacted error.
 

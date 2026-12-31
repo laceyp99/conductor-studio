@@ -84,6 +84,12 @@ _ERRORS: dict[FailureCode, ErrorView] = {
         "Generating again may succeed.",
         ErrorAction.GENERATE_AGAIN,
     ),
+    # The loops may already be paid for and on disk, so check before paying again.
+    FailureCode.SESSION_NOT_SAVED: ErrorView(
+        "Studio could not save this session.",
+        "Its session folder may still have the loops you were charged for. "
+        "Check there, or generate again.",
+    ),
 }
 # Ollama is the one provider with a host setting and no API key.
 _OLLAMA_ERRORS: dict[FailureCode, ErrorView] = {
@@ -137,8 +143,11 @@ def _coded(code: FailureCode, provider: str) -> ErrorView:
     return _ERRORS[code]
 
 
-def failure_message(code: FailureCode, provider: str) -> str:
-    """Return the full text to save with a failed session."""
+def failure_message(code: FailureCode, provider: str = "") -> str:
+    """Return the full text to save with a failed session.
+
+    Only a provider's own errors name the provider.
+    """
     view = _coded(code, provider)
     return f"{view.message.format(provider=provider)} {view.next_step}"
 

@@ -253,8 +253,9 @@ def _provider_code(error: conductor_core.ProviderError) -> FailureCode:
         return FailureCode.BAD_RESPONSE
     if _out_of_credit(error):
         return FailureCode.OUT_OF_CREDIT
-    # Core already treats a 403 from Google and Ollama as an access problem.
-    if error.provider == "OpenRouter" and _http_status(error) == 403:
+    # Core already treats a 403 from Google and Ollama as an access problem. OpenAI
+    # sends it for unsupported regions, which a new key would not fix.
+    if error.provider in {"Anthropic", "OpenRouter"} and _http_status(error) == 403:
         return FailureCode.AUTHENTICATION
     return next(code for kind, code in _PROVIDER_CODES if isinstance(error, kind))
 

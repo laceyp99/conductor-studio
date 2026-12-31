@@ -71,6 +71,7 @@ class FailureCode(StrEnum):
     OUTPUT_LIMIT = "output_limit"
     NO_TOOL_CALL = "no_tool_call"
     BAD_RESPONSE = "bad_response"
+    SESSION_NOT_SAVED = "session_not_saved"
 
 
 def utc_now() -> datetime:
