@@ -286,7 +286,7 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
     assert isinstance(outcome, AdapterFailure)
     assert outcome.failure.category is ErrorCategory.PROVIDER
     assert "ran out of context" in outcome.failure.message
-    assert "Ollama context window" in outcome.failure.message
+    assert "Ollama context size" in outcome.failure.message
 
 
 @pytest.mark.parametrize(
@@ -329,7 +329,7 @@ def test_context_length_error_explains_how_to_recover(tmp_path):
         (
             ProviderRequestError("Anthropic", "overloaded", operation="request"),
             ErrorCategory.PROVIDER,
-            "Provider request failed",
+            "could not complete the request",
         ),
         (
             ValueError("Unsupported OpenAI reasoning effort: max"),

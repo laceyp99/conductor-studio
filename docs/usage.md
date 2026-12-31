@@ -12,7 +12,7 @@ flowchart LR
     B --> C{How many variations were saved?}
     C -->|All| D[Show MIDI downloads]
     C -->|Some| F[Show saved downloads and mark failed slots]
-    C -->|None| E[Show one batch error]
+    C -->|None| E[Show one error with a next step]
 ```
 
 Cards share progress. Downloads appear together, even if individual loops
@@ -21,6 +21,18 @@ cover the whole batch. If a variation cannot be saved, or the model returns
 fewer than you asked for, the affected cards show **Failed**.
 Saved variations keep their original numbers and remain available for download
 and audio rendering. Studio does not repeat the request.
+
+If the whole batch fails, one error says what happened and what to do next. The
+terminal running Studio has the full redacted error. Some errors offer a button:
+
+| Button | What it does |
+| --- | --- |
+| **Open Settings** | Opens Settings and the API key fields |
+| **Generate again** | Sends one new request with the current form settings |
+
+If Studio could not save the session, its
+[session folder](audio-and-data.md#session-files) may still contain MIDI files
+you were charged for.
 
 Each session keeps its original settings. Generating again creates a new
 session and may incur another charge. Studio has no seed control for
