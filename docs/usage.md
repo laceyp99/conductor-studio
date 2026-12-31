@@ -66,7 +66,7 @@ See [troubleshooting](development.md#troubleshooting) if a model fails to load.
 
 - **Piano roll**. Zoom or pan to compare timing. Hover over a note for pitch,
   MIDI number, velocity, bar, beat and duration. The camera button saves the
-  current view. Older sessions may show a static image.
+  current view, always in dark colors. Older sessions may show a static image.
 - **History**. Each saved session is a card with a small piano roll, model,
   key, date, stars and prompt. The roll shows the starred loop, or the first
   loop if none is starred. Narrow the cards with **Starred** or a model.
