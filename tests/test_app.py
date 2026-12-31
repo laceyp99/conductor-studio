@@ -316,6 +316,8 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
         and dependency["outputs"] == [results_id]
     ]
     assert visibility["collects_event_data"]
+    # A quick second tab switch must not be dropped, or results stay hidden.
+    assert visibility["trigger_mode"] == "multiple"
 
     async def switch_tabs():
         for index, tab in enumerate(("settings", "generate", "favorites", "history")):

@@ -4,6 +4,7 @@ import base64
 import html
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -1541,16 +1542,7 @@ def create_app(
             show_progress="full",
             show_progress_on=variant_grid,
         )
-        generate_again = error_buttons[ErrorAction.GENERATE_AGAIN]
-        generate_again.click(
-            # The request uses the form, so show it even if History is open.
-            lambda: gr.Tabs(selected="generate"),
-            None,
-            tabs,
-            api_visibility="private",
-            queue=False,
-        )
-        generate_again_handle = generate_again.click(
+        generate_again_handle = error_buttons[ErrorAction.GENERATE_AGAIN].click(
             generate_event,
             generation_inputs,
             app_outputs,
@@ -1612,6 +1604,9 @@ def create_app(
                 for card in values[0]["cards"]:
                     if card["current"]:
                         card["replaces"] = selected
+                        # The browser ignores cards identical to the last ones,
+                        # so make every entry count as a change.
+                        card["entry"] = time.time_ns()
             idle = not controller.service.generation_active
             values[8] = _update(interactive=bool(view.card) and idle)
             values[12]["interactive"] = idle
@@ -1906,6 +1901,17 @@ def create_app(
                 key,
             )
 
+        peek_inputs = [history_choice, peek_variant, peek_loaded]
+        peek_outputs = [
+            peek_title,
+            peek_warning,
+            peek_image,
+            peek_audio,
+            peek_variant,
+            open_history,
+            delete,
+            peek_loaded,
+        ]
         for peek_event, js in (
             (history_choice.change, _PAUSE_AUDIO_JS),
             (history_choice.refresh, None),
@@ -1913,17 +1919,8 @@ def create_app(
         ):
             peek_event(
                 show_peek,
-                [history_choice, peek_variant, peek_loaded],
-                [
-                    peek_title,
-                    peek_warning,
-                    peek_image,
-                    peek_audio,
-                    peek_variant,
-                    open_history,
-                    delete,
-                    peek_loaded,
-                ],
+                peek_inputs,
+                peek_outputs,
                 js=js,
                 api_visibility="private",
                 show_progress="hidden",
@@ -2147,6 +2144,16 @@ def create_app(
             api_visibility="private",
             concurrency_limit=1,
             concurrency_id="library",
+        ).then(
+            # If History already shows this session, only its variant changed,
+            # which fires no event of its own.
+            show_peek,
+            peek_inputs,
+            peek_outputs,
+            api_visibility="private",
+            show_progress="hidden",
+            concurrency_limit=1,
+            concurrency_id="library",
         )
 
         # Gradio 6.26 skips the first tab's own select event on return.
@@ -2159,6 +2166,8 @@ def create_app(
             results,
             js=_PAUSE_AUDIO_JS,
             api_visibility="private",
+            # Never drop a quick second switch, or results stay hidden.
+            trigger_mode="multiple",
         )
         favorites_tab.select(
             lambda chosen, previous: refreshed_favorites(
