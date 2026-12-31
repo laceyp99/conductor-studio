@@ -21,4 +21,4 @@
 
 - Existing four-variation sessions keep their original format. Earlier
   versions of Studio may reject sessions with other variation counts, or
-  sessions with a generation or audio failure saved by this version.
+  sessions whose generation failed in this version.

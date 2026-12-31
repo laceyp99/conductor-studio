@@ -185,7 +185,10 @@ class FailureInfo(BaseModel):
     category: ErrorCategory
     message: str
     # Missing from failures with no specific cause and from older manifests.
-    code: FailureCode | None = None
+    # Older readers reject unknown fields, so save it only when it is set.
+    code: FailureCode | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("message")
     @classmethod

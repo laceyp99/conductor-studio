@@ -10,6 +10,7 @@ from conductor_studio.models import (
     AudioState,
     BatchRecord,
     ErrorCategory,
+    FailureCode,
     FailureInfo,
     MidiState,
     SessionManifest,
@@ -195,6 +196,20 @@ def test_atomic_batch_failure_has_one_sanitized_failure():
     value.slots[0].state = SlotState.QUEUED
     with pytest.raises(ValidationError, match="atomic"):
         SessionManifest.model_validate(value.model_dump())
+
+
+def test_failure_code_is_saved_only_when_set():
+    # Older versions reject unknown fields, which would hide the whole session.
+    value = manifest()
+    value.slots[0].audio = AudioInfo(
+        state=AudioState.UNAVAILABLE,
+        failure=FailureInfo(category=ErrorCategory.AUDIO, message="No FluidSynth"),
+    )
+    assert b'"code"' not in value.json_bytes()
+    failure = FailureInfo(
+        category=ErrorCategory.PROVIDER, message="Slow", code=FailureCode.TIMEOUT
+    )
+    assert FailureInfo.model_validate_json(failure.model_dump_json()) == failure
 
 
 def test_interruption_is_an_atomic_batch_failure():

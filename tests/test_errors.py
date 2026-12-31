@@ -3,9 +3,14 @@
 import conductor_core
 import pytest
 
-from conductor_studio.app import _view_for_manifest, _view_values
+from conductor_studio.app import (
+    StudioController,
+    _view_for_manifest,
+    _view_values,
+)
 from conductor_studio.catalog import ModelCatalog
 from conductor_studio.core_adapter import CoreAdapter
+from conductor_studio.credentials import CredentialStore
 from conductor_studio.errors import ErrorAction, describe_failure
 from conductor_studio.models import (
     ErrorCategory,
@@ -13,6 +18,8 @@ from conductor_studio.models import (
     SessionManifest,
     SessionSettings,
 )
+from conductor_studio.services import StudioService
+from conductor_studio.storage import SessionStore, StorageError
 
 
 def _manifest(provider="Google"):
@@ -48,6 +55,7 @@ def _fail(tmp_path, error, provider="Google"):
         ("Timeout", "Google", "took too long", ErrorAction.GENERATE_AGAIN),
         ("Connection", "Google", "not reach Google", ErrorAction.GENERATE_AGAIN),
         ("Connection", "Ollama", "not reach Ollama", ErrorAction.OPEN_SETTINGS),
+        ("Authentication", "Ollama", "refused access", ErrorAction.OPEN_SETTINGS),
         ("ContextLength", "Ollama", "out of context", ErrorAction.CHANGE_MODEL),
     ],
 )
@@ -79,7 +87,9 @@ def test_reopened_session_never_offers_a_new_request(tmp_path):
     assert not view.logged
 
 
-@pytest.mark.parametrize("category", [ErrorCategory.CORE, ErrorCategory.STORAGE])
+@pytest.mark.parametrize(
+    "category", [ErrorCategory.CORE, ErrorCategory.STORAGE, ErrorCategory.UNKNOWN]
+)
 def test_errors_a_new_request_cannot_fix_offer_no_button(category):
     failure = FailureInfo(category=category, message="It broke.")
     view = describe_failure(failure, _manifest().settings, can_generate=True)
@@ -105,3 +115,98 @@ def test_error_card_escapes_text_and_replaces_empty_cards():
     rendered = "".join(value for value in _view_values(view) if isinstance(value, str))
     assert "&lt;img src=x&gt;" in rendered
     assert "<img" not in rendered
+
+
+def _controller(tmp_path, error):
+    """A controller whose one provider call raises; ``calls`` counts the calls."""
+    calls = []
+
+    class Engine:
+        def __init__(self, config):
+            pass
+
+        def generate_variations(self, request, progress_callback):
+            calls.append(request)
+            raise error
+
+    catalog, credentials = ModelCatalog(), CredentialStore(environment={})
+    service = StudioService(
+        store=SessionStore(tmp_path),
+        catalog=catalog,
+        credentials=credentials,
+        adapter_factory=lambda root, keys: CoreAdapter(
+            root, keys, engine_factory=Engine
+        ),
+    )
+    return StudioController(service, catalog, credentials), calls
+
+
+def _generate(controller):
+    view = controller.control_view("Google")
+    *_, last = controller.generate(
+        "motif",
+        "C",
+        "Major",
+        "Google",
+        view.model_value,
+        view.temperature_value,
+        view.requested_temperature,
+        view.thinking_value,
+        view.effort_value,
+    )
+    return last
+
+
+def test_only_a_live_failure_offers_a_new_paid_request(tmp_path):
+    controller, calls = _controller(
+        tmp_path, conductor_core.ProviderTimeoutError("Google", "slow")
+    )
+    failed = _generate(controller)
+    assert failed.error.action is ErrorAction.GENERATE_AGAIN
+    reopened = controller.reopen(failed.session_id)
+    assert reopened.error.message == failed.error.message
+    assert reopened.error.action is None
+    assert len(calls) == 1
+
+
+def test_storage_error_while_saving_offers_no_button(tmp_path, monkeypatch):
+    controller, _ = _controller(tmp_path, None)
+
+    class Adapter:
+        def generate_batch(self, manifest, callback):
+            raise StorageError("manifest is locked")
+
+    monkeypatch.setattr(controller.service, "adapter_factory", lambda *_: Adapter())
+    error = _generate(controller).error
+    assert "could not save" in error.message
+    assert error.action is None
+
+
+def test_unwritable_sessions_folder_says_nothing_was_sent(tmp_path, monkeypatch):
+    controller, calls = _controller(tmp_path, None)
+
+    def refuse(manifest):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(controller.service.store, "create", refuse)
+    error = _generate(controller).error
+    assert "nothing was sent" in error.message
+    assert error.action is None
+    assert calls == []
+
+
+def test_unreadable_result_points_to_history_without_a_button(tmp_path, monkeypatch):
+    controller, calls = _controller(
+        tmp_path, conductor_core.ProviderTimeoutError("Google", "slow")
+    )
+    wait = controller.service.wait
+
+    def unreadable(session_id):
+        wait(session_id)
+        raise StorageError("unreadable")
+
+    monkeypatch.setattr(controller.service, "wait", unreadable)
+    error = _generate(controller).error
+    assert "History" in error.next_step
+    assert error.action is None
+    assert len(calls) == 1

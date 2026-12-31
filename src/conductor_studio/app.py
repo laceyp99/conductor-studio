@@ -14,6 +14,8 @@ from .catalog import DEFAULT_PROVIDER, OllamaReadiness
 from .credentials import SUPPORTED_PROVIDERS
 from .errors import (
     GENERATION_RUNNING,
+    SAVE_FAILED,
+    SESSION_LOST,
     START_FAILED,
     ErrorAction,
     ErrorView,
@@ -491,6 +493,7 @@ class StudioController:
         if error := self.validate_prompt(prompt):
             yield _blank_view(True, error)
             return
+        manifest = None
         try:
             capability = self.catalog.lookup(provider, model)
             if not capability.available:
@@ -515,12 +518,19 @@ class StudioController:
         except ActiveSessionError:
             yield _blank_view(True, error=GENERATION_RUNNING)
         except Exception as error:
+            if manifest is not None:
+                shown = SESSION_LOST
+            elif isinstance(error, (OSError, StorageError)):
+                shown = SAVE_FAILED
+            else:
+                shown = START_FAILED
             _LOGGER.warning(
-                "Generation could not start: %s",
+                "%s %s",
+                shown.message,
                 diagnostic(error),
                 exc_info=tracebacks_enabled(),
             )
-            yield _blank_view(True, error=START_FAILED)
+            yield _blank_view(True, error=shown)
 
     def retry_audio(self, session_id: str, slot_id: str) -> Iterator[AppView]:
         try:

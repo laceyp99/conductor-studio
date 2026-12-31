@@ -38,7 +38,8 @@ _ERRORS: dict[FailureCode, ErrorView] = {
     ),
     FailureCode.RATE_LIMIT: ErrorView(
         "{provider} is limiting requests right now.",
-        "Wait a moment, then generate again.",
+        "Wait a moment, then generate again. If it keeps happening, check your "
+        "plan and credit.",
         ErrorAction.GENERATE_AGAIN,
     ),
     FailureCode.TIMEOUT: ErrorView(
@@ -78,15 +79,27 @@ _ERRORS: dict[FailureCode, ErrorView] = {
         ErrorAction.GENERATE_AGAIN,
     ),
 }
-# Ollama is the one provider whose address is a Studio setting.
-_OLLAMA_CONNECTION = ErrorView(
-    "Studio could not reach Ollama.",
-    "Check that Ollama is running and the host is right, then generate again.",
-    ErrorAction.OPEN_SETTINGS,
-)
-# A new paid request cannot fix an internal bug or a full disk, and an
-# interrupted session is only ever seen from History.
-_NO_ACTION = {ErrorCategory.CORE, ErrorCategory.STORAGE, ErrorCategory.INTERRUPTED}
+# Ollama is the one provider with a host setting and no API key.
+_OLLAMA_ERRORS: dict[FailureCode, ErrorView] = {
+    FailureCode.AUTHENTICATION: ErrorView(
+        "Ollama refused access.",
+        "Check the host and any sign-in it needs, then generate again.",
+        ErrorAction.OPEN_SETTINGS,
+    ),
+    FailureCode.CONNECTION: ErrorView(
+        "Studio could not reach Ollama.",
+        "Check that Ollama is running and the host is right, then generate again.",
+        ErrorAction.OPEN_SETTINGS,
+    ),
+}
+# A new paid request cannot fix a bug or a full disk, and an interrupted
+# session is only ever seen from History.
+_NO_ACTION = {
+    ErrorCategory.CORE,
+    ErrorCategory.STORAGE,
+    ErrorCategory.INTERRUPTED,
+    ErrorCategory.UNKNOWN,
+}
 
 GENERATION_RUNNING = ErrorView(
     "Another generation is running.",
@@ -100,6 +113,18 @@ START_FAILED = ErrorView(
     logged=True,
 )
 
+SAVE_FAILED = ErrorView(
+    "Studio could not save a new session, so nothing was sent.",
+    "Check the disk space and permissions of the sessions folder.",
+    logged=True,
+)
+# The provider may already have been paid, so this never offers a new request.
+SESSION_LOST = ErrorView(
+    "Studio could not show the result of this generation.",
+    "Check History before generating again.",
+    logged=True,
+)
+
 
 def model_not_ready(message: str | None) -> ErrorView:
     return ErrorView(
@@ -109,8 +134,8 @@ def model_not_ready(message: str | None) -> ErrorView:
 
 
 def _coded(code: FailureCode, provider: str) -> ErrorView:
-    if code is FailureCode.CONNECTION and provider == "Ollama":
-        return _OLLAMA_CONNECTION
+    if provider == "Ollama" and code in _OLLAMA_ERRORS:
+        return _OLLAMA_ERRORS[code]
     return _ERRORS[code]
 
 

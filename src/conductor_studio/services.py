@@ -419,14 +419,17 @@ class StudioService:
                 diagnostic(error),
                 exc_info=tracebacks_enabled(),
             )
+            storage = isinstance(error, (OSError, StorageError))
             with suppress(Exception):  # the original persistence error wins
                 self._failure(
                     session_id,
                     FailureInfo(
                         category=ErrorCategory.STORAGE
-                        if isinstance(error, OSError)
+                        if storage
                         else ErrorCategory.UNKNOWN,
-                        message="Generation failed.",
+                        message="Studio could not save this session."
+                        if storage
+                        else "Generation failed.",
                     ),
                 )
             return None
