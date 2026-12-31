@@ -62,8 +62,8 @@ See [troubleshooting](development.md#troubleshooting) if a model fails to load.
   variations under **Generate**, without generating again.
 - **Favorites**. Star a saved loop on its card. Favorites shows each
   one as a card with its own piano roll, newest session first. Changing loops
-  stops playback. Select **Open source session**
-  to see a favorite beside its siblings in History.
+  stops playback. Select **Open session** to see a favorite beside its
+  siblings in History.
 
 A favorite points to the original session. [Download or back up the MIDI](audio-and-data.md#deletion)
 before deleting that session.

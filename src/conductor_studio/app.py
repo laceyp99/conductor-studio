@@ -91,11 +91,11 @@ body { background:var(--studio-ink); }
 .card-empty { grid-column:1/-1; margin:0; padding:1rem 0; color:color-mix(in srgb, var(--body-text-color) 75%, transparent); }
 #favorite-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); align-items:stretch; gap:.8rem; }
 #favorite-actions > * { width:100%; min-width:0; height:auto; }
-#favorite-actions .midi-action { background:#2563eb; color:#fff; }
-#favorite-actions .midi-action:hover:not(:disabled) { background:#1d4ed8; }
-#favorite-actions .star-action { box-shadow:inset 0 0 0 1px #d99a1c; background:color-mix(in srgb, #d99a1c 16%, transparent); color:#854d0e; }
-.dark #favorite-actions .star-action { color:#ffd166; }
-#favorite-actions .star-action:hover:not(:disabled) { background:color-mix(in srgb, #d99a1c 30%, transparent); }
+:is(#favorite-actions, #variant-grid) .midi-action { background:#2563eb; color:#fff; }
+:is(#favorite-actions, #variant-grid) .midi-action:hover:not(:disabled) { background:#1d4ed8; }
+:is(#favorite-actions, #variant-grid) .star-action { box-shadow:inset 0 0 0 1px #d99a1c; background:color-mix(in srgb, #d99a1c 16%, transparent); color:#854d0e; }
+.dark #favorite-actions .star-action, #variant-grid .star-action { color:#ffd166; }
+:is(#favorite-actions, #variant-grid) .star-action:hover:not(:disabled) { background:color-mix(in srgb, #d99a1c 30%, transparent); }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
@@ -971,9 +971,16 @@ def _build_card(gr: Any, slot_id: str) -> dict[str, Any]:
             api_visibility="private",
         )
         with gr.Row():
-            midi = gr.DownloadButton("Download MIDI", visible=False, size="sm")
+            midi = gr.DownloadButton(
+                "Download MIDI", visible=False, size="sm", elem_classes=["midi-action"]
+            )
             favorite, audio_retry = (
-                gr.Button("☆ Favorite", size="sm", interactive=False),
+                gr.Button(
+                    "☆ Favorite",
+                    size="sm",
+                    interactive=False,
+                    elem_classes=["star-action"],
+                ),
                 gr.Button("Retry audio", size="sm", visible=False),
             )
     return {
@@ -1263,7 +1270,7 @@ def create_app(
                         )
                         with gr.Row(elem_id="favorite-actions"):
                             source_session = gr.Button(
-                                "Open source session",
+                                "Open session",
                                 variant="primary",
                                 interactive=False,
                             )
