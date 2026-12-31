@@ -35,7 +35,7 @@ CONTEXT_WINDOW_CHOICES = (
 _UNSET = object()
 _CSS = """
 :root { --studio-ink:#10141d; --studio-panel:#171d29; --studio-line:#344156; }
-body { background:var(--studio-ink); } #studio-shell { max-width:1440px; margin:0 auto; }
+body { background:var(--studio-ink); }
 #variant-grid { display:grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap:1rem; padding:.5rem; align-items:start; }
 #variant-grid > .variant-card { width:100% !important; min-width:0 !important; flex:none !important; }
 .variant-card { min-width:0 !important; border:1px solid var(--studio-line); border-radius:14px; padding:1rem; background:var(--studio-panel); }
@@ -1036,7 +1036,7 @@ def create_app(
     )
 
     with gr.Blocks(title="Conductor Studio", analytics_enabled=False) as app:
-        with gr.Column(elem_id="studio-shell"):
+        with gr.Column():
             gr.Markdown("# Conductor Studio\n### One prompt. Pick the one that moves.")
             active_session = gr.State(None)
             favorite_selection = gr.State(None)

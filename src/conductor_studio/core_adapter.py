@@ -33,8 +33,9 @@ _SECRETS = (
 _MISSING_TOOL_CALL = "did not call"
 # Core ProviderResponseError text for a reply cut off by the output token cap.
 _OUTPUT_TOKEN_LIMIT = "output token limit"
-# Diagnostic code of an incomplete Core batch, raised by ``normalize_result``.
+# Diagnostic codes of a failed Core batch, raised by ``normalize_result``.
 _WRONG_COUNT = "wrong_count"
+_MIDI_FAILED = "midi_failed"
 _NO_TOOL_CALL = (
     "The model did not call the MIDI tool, so no variations were returned. "
     "Generating again may succeed."
@@ -90,12 +91,15 @@ class NormalizedBatchResult:
     input_tokens: int | None
     output_tokens: int | None
     total_tokens: int | None
-    failed_indexes: tuple[int, ...] = ()
+    failed_indexes: tuple[int, ...] = ()  # Returned by the model but not saved.
+    missing_indexes: tuple[int, ...] = ()  # Never returned by the model.
 
     @property
     def generation_ids(self) -> tuple[str | None, ...]:
         # Preserve slot positions so retries target the right Core generation.
-        ids: list[str | None] = [None] * (len(self.items) + len(self.failed_indexes))
+        ids: list[str | None] = [None] * (
+            len(self.items) + len(self.failed_indexes) + len(self.missing_indexes)
+        )
         for item in self.items:
             ids[item.index] = item.generation_id
         return tuple(ids)
@@ -230,6 +234,8 @@ def _failure(error: BaseException) -> AdapterFailure:
         )
     ):
         category, message = ErrorCategory.PROVIDER, "Provider request failed."
+    elif isinstance(error, ValueError) and _MIDI_FAILED in detail:
+        category, message = ErrorCategory.MIDI, "MIDI processing failed."
     elif isinstance(error, ValueError) and _WRONG_COUNT in detail:
         category, message = ErrorCategory.VALIDATION, _BAD_VARIATIONS
     elif isinstance(error, TypeError):
@@ -369,23 +375,24 @@ class CoreAdapter:
 
     def normalize_result(self, result: Any, count: int) -> NormalizedBatchResult:
         if result.status not in {"complete", "partial"}:
-            diagnostic = getattr(result, "diagnostic", None)
-            if getattr(diagnostic, "code", None) == "save_failed":
+            if any(item.code == "save_failed" for item in result.diagnostics):
                 raise OSError("Core could not save any variations")
-            raise ValueError(
-                "Core returned an incomplete variation batch: "
-                f"{getattr(diagnostic, 'code', None)}: "
-                f"{getattr(diagnostic, 'message', None)}"
+            details = "; ".join(
+                f"{item.code}: {item.message}" for item in result.diagnostics
             )
+            raise ValueError(f"Core returned no saved variations: {details}")
         metadata, items = result.metadata, tuple(result.items)
-        if metadata.requested_count != count or metadata.received_count != count:
+        if metadata.requested_count != count:
             raise ValueError("Core returned the wrong variation count")
-        failed = tuple(f.index for f in getattr(result, "failures", ()))
+        # Core keeps a short batch and drops extras beyond the requested count.
+        kept_count = min(metadata.received_count, count)
+        missing = tuple(range(kept_count, count))
+        failed = tuple(f.index for f in result.failures)
         saved = tuple(item.index for item in items)
         if (
             not saved
-            or bool(failed) != (result.status == "partial")
-            or sorted(saved + failed) != list(range(count))
+            or bool(failed or missing) != (result.status == "partial")
+            or sorted(saved + failed) != list(range(kept_count))
             or saved != tuple(sorted(saved))
         ):
             raise ValueError("Core returned invalid variation indexes")
@@ -410,6 +417,7 @@ class CoreAdapter:
             normalized,
             self.core_version(),
             failed_indexes=failed,
+            missing_indexes=missing,
             **_accounting(result),
         )
 

@@ -17,7 +17,8 @@ flowchart LR
 
 Cards share progress. Downloads appear together, even if individual loops
 finish processing earlier. Cost and available token counts below the cards
-cover the whole batch. If a variation cannot be saved, its card shows **Failed**.
+cover the whole batch. If a variation cannot be saved, or the model returns
+fewer than you asked for, the affected cards show **Failed**.
 Saved variations keep their original numbers and remain available for download
 and audio rendering. Studio does not repeat the request.
 

@@ -69,7 +69,13 @@ def _result(root, indexes=(0, 1, 2, 3), received=4, status="complete"):
         cost=0.12,
         usage=usage,
     )
-    return SimpleNamespace(status=status, metadata=metadata, items=tuple(items))
+    return SimpleNamespace(
+        status=status,
+        metadata=metadata,
+        items=tuple(items),
+        failures=(),
+        diagnostics=(),
+    )
 
 
 @pytest.mark.parametrize("count", [2, 4, 8])
@@ -147,11 +153,11 @@ def test_invalid_batch_progress_is_rejected(event):
 def test_wrong_count_indexes_missing_and_unsafe_paths_are_rejected(tmp_path):
     adapter, root = CoreAdapter(tmp_path), tmp_path / "core" / "generations"
     for result in (
-        _result(root, indexes=(), received=3, status="failed"),
+        _result(root, indexes=(), received=0, status="failed"),
         _result(root, indexes=(0, 1, 1, 3)),
         _result(root, indexes=(1, 0, 2, 3)),
     ):
-        with pytest.raises(ValueError, match=r"incomplete|indexes"):
+        with pytest.raises(ValueError, match=r"no saved variations|indexes"):
             adapter.normalize_result(result, 4)
     with pytest.raises(ValueError, match="wrong variation count"):
         adapter.normalize_result(_result(root), 2)
@@ -178,7 +184,7 @@ def test_rejected_batch_keeps_core_accounting(tmp_path, problem):
         def generate_variations(self, request, progress_callback):
             calls.append(request)
             if problem == "wrong_count":
-                return _result(self.root, indexes=(), received=3, status="failed")
+                return _result(self.root, indexes=(), received=0, status="failed")
             result = _result(self.root)
             Path(result.items[0].generation.midi_path).unlink()
             return result
@@ -216,7 +222,7 @@ _MESSAGES = [
 ]
 
 
-def _fake_provider(monkeypatch, *, cost=None, usage=None):
+def _fake_provider(monkeypatch, *, cost=None, usage=None, returned=4):
     """Replace only the provider call, so the real Core engine and store run."""
     note = Note(
         pitch="C",
@@ -234,7 +240,7 @@ def _fake_provider(monkeypatch, *, cost=None, usage=None):
         routing,
         "generate_variations",
         lambda **_: routing.VariationProviderResult(
-            variations=(loop,) * 4,
+            variations=(loop,) * returned,
             provider="OpenAI",
             messages=_MESSAGES,
             usage=usage,
@@ -472,10 +478,12 @@ def test_wrong_count_failure_logs_core_diagnostic_without_secrets(tmp_path, capl
             pass
 
         def generate_variations(self, request, progress_callback):
-            result = _result(Path(tmp_path), indexes=(), received=3, status="failed")
-            result.diagnostic = SimpleNamespace(
-                code="wrong_count",
-                message="Provider returned 3 variations; expected 4. api_key=sk-x1",
+            result = _result(Path(tmp_path), indexes=(), received=0, status="failed")
+            result.diagnostics = (
+                SimpleNamespace(
+                    code="wrong_count",
+                    message="Provider returned 0 variations; expected 4. api_key=sk-x1",
+                ),
             )
             return result
 
@@ -487,7 +495,7 @@ def test_wrong_count_failure_logs_core_diagnostic_without_secrets(tmp_path, capl
         "did not contain the requested number of valid variations"
         in outcome.failure.message
     )
-    assert "Provider returned 3 variations" in caplog.text
+    assert "Provider returned 0 variations" in caplog.text
     assert "sk-x1" not in caplog.text
 
 
@@ -670,6 +678,62 @@ def test_ollama_inspection_normalizes_core_records(monkeypatch, result):
     )
     assert bool(status["error"]) == (result != "success")
     assert "secret" not in str(status)
+
+
+def test_short_batch_keeps_returned_loops_and_marks_the_rest(tmp_path, monkeypatch):
+    _fake_provider(monkeypatch, cost=0.25, returned=3)
+
+    def factory(root, credentials):
+        adapter = CoreAdapter(root, credentials)
+        engine = adapter.build_engine()
+        finalize = engine.store.finalize_generation
+        indexes = iter(range(3))
+
+        def save(**kwargs):
+            if next(indexes) == 1:
+                raise OSError("disk full")
+            return finalize(**kwargs)
+
+        monkeypatch.setattr(engine.store, "finalize_generation", save)
+        monkeypatch.setattr(adapter, "audio_readiness", lambda: (False, "No audio"))
+        return adapter
+
+    store = SessionStore(tmp_path)
+    service = StudioService(store=store, adapter_factory=factory)
+    session = service.create_session(_manifest().settings)
+    service.wait(session.session_id)
+
+    saved = store.load(session.session_id)
+    assert saved.status == "partial"
+    assert saved.batch.total_cost == 0.25
+    assert [bool(value) for value in saved.batch.generation_ids] == [
+        True,
+        False,
+        True,
+        False,
+    ]
+    assert saved.slot("02").warnings == ["Core could not save this variation."]
+    assert saved.slot("04").warnings == ["The model did not return this variation."]
+
+
+def test_extra_variations_are_dropped_without_failing_the_batch(tmp_path, monkeypatch):
+    _fake_provider(monkeypatch, returned=5)
+    outcome = CoreAdapter(tmp_path).generate_batch(_manifest())
+    assert isinstance(outcome, NormalizedBatchResult)
+    assert [item.index for item in outcome.items] == [0, 1, 2, 3]
+    assert outcome.failed_indexes == outcome.missing_indexes == ()
+
+
+def test_unconvertible_loops_are_reported_as_midi_failures(tmp_path, monkeypatch):
+    _fake_provider(monkeypatch)
+
+    def fail(*_):
+        raise ValueError("bad note")
+
+    monkeypatch.setattr("conductor_core.engine.loop_to_midi", fail)
+    outcome = CoreAdapter(tmp_path).generate_batch(_manifest())
+    assert isinstance(outcome, AdapterFailure)
+    assert outcome.failure.category is ErrorCategory.MIDI
 
 
 @pytest.mark.parametrize("fail_all", [False, True])
