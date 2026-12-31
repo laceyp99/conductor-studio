@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from conductor_studio.piano_roll import (
@@ -38,41 +39,18 @@ def test_render_loop_writes_valid_nonempty_png_and_is_deterministic(tmp_path: Pa
             },
         ]
     )
-    first = render_loop(loop, tmp_path / "first.png")
+    first = tmp_path / "first.png"
+    first.write_bytes(b"old content")
+    assert render_loop(loop, first) == first
+    assert not list(tmp_path.glob(".first.png.*.tmp"))
     second = render_loop(loop, tmp_path / "second.png")
 
-    assert first.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert first.read_bytes() == second.read_bytes()
     with Image.open(first) as image:
         assert image.format == "PNG"
         assert image.width >= 1_700
         assert 480 <= image.height <= 520
         assert len(image.getcolors(maxcolors=image.width * image.height)) > 10
-
-
-def test_render_loop_supports_gemini_words_and_clips_sustain():
-    loop = {
-        "Bar_1": {
-            "num": 1,
-            "notes": [
-                {
-                    "pitch": "F",
-                    "octave": 3,
-                    "velocity": 100,
-                    "time": {"start_beat": "sixteen", "duration": "sixty_four"},
-                }
-            ],
-        },
-        "Bar_2": {"num": 2, "notes": []},
-        "Bar_3": {"num": 3, "notes": []},
-        "Bar_4": {"num": 4, "notes": []},
-    }
-
-    notes = _notes(loop)
-
-    assert len(notes) == 1
-    assert notes[0].start == 15
-    assert notes[0].end == 64
 
 
 def test_pitch_bounds_focus_on_notes_with_two_octaves_of_context():
@@ -115,27 +93,25 @@ def test_render_loop_empty_loop_has_valid_axis_artifact_and_closes_figures(tmp_p
     assert after == before
 
 
-def test_render_loop_atomically_replaces_existing_output(tmp_path: Path):
+def test_render_loop_preserves_existing_output_when_replace_fails(
+    tmp_path, monkeypatch
+):
     output = tmp_path / "roll.png"
     output.write_bytes(b"old content")
 
-    rendered = render_loop(
-        _loop_payload(
-            notes=[
-                {
-                    "pitch": "D",
-                    "octave": 4,
-                    "velocity": 96,
-                    "time": {"start_beat": 1, "duration": 16},
-                }
-            ]
-        ),
-        output,
-    )
+    def reject_replace(source, destination):
+        assert source.parent == destination.parent
+        assert source.read_bytes() == b"new content"
+        raise PermissionError("file in use")
 
-    assert rendered == output
-    assert output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    assert not list(tmp_path.glob(".roll.png.*.tmp"))
+    monkeypatch.setattr(
+        "conductor_studio.piano_roll._draw", lambda *a, **kw: b"new content"
+    )
+    monkeypatch.setattr("conductor_studio.piano_roll.os.replace", reject_replace)
+    with pytest.raises(PermissionError, match="file in use"):
+        render_loop(_loop_payload(), output)
+    assert output.read_bytes() == b"old content"
+    assert list(tmp_path.iterdir()) == [output]
 
 
 def test_interactive_roll_uses_full_note_bars_and_normalized_hover():

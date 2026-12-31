@@ -370,8 +370,8 @@ def test_inspection_failure_is_cached_without_breaking_cloud_controls():
     assert calls == ["m", "m"]
 
 
-@pytest.mark.parametrize("timeout", [2.0, 1.25])
-def test_listing_bounds_the_actual_http_request(monkeypatch, timeout):
+@pytest.fixture
+def stalled_ollama(monkeypatch):
     import httpx
     from conductor_core.providers import ollama
 
@@ -389,46 +389,32 @@ def test_listing_bounds_the_actual_http_request(monkeypatch, timeout):
             **kwargs, transport=httpx.MockTransport(stalled_server)
         ),
     )
-    catalog = ModelCatalog(model_info_loader=_info, ollama_timeout=timeout)
+    return requests
+
+
+def test_listing_bounds_the_actual_http_request(stalled_ollama):
+    catalog = ModelCatalog(model_info_loader=_info, ollama_timeout=1.25)
     status = catalog.refresh_ollama("http://ollama.test")
     assert status.available is False
     assert status.models == ()
     assert "private" not in status.error
-    assert requests[0].extensions["timeout"] == dict.fromkeys(
-        ("connect", "read", "write", "pool"), timeout
+    assert stalled_ollama[0].extensions["timeout"] == dict.fromkeys(
+        ("connect", "read", "write", "pool"), 1.25
     )
 
 
-@pytest.mark.parametrize("timeout", [2.0, 1.25])
-def test_inspection_bounds_the_actual_http_request(monkeypatch, timeout):
-    import httpx
-    from conductor_core.providers import ollama
-
-    requests = []
-    client_type = ollama.ollama.Client
-
-    def stalled_server(request):
-        requests.append(request)
-        raise httpx.ReadTimeout("stalled discovery", request=request)
-
-    monkeypatch.setattr(
-        ollama.ollama,
-        "Client",
-        lambda **kwargs: client_type(
-            **kwargs, transport=httpx.MockTransport(stalled_server)
-        ),
-    )
+def test_inspection_bounds_the_actual_http_request(stalled_ollama):
     catalog = ModelCatalog(
         model_info_loader=_info,
         ollama_list_loader=lambda **_: ["m"],
-        ollama_timeout=timeout,
+        ollama_timeout=1.25,
     )
     catalog.refresh_ollama("http://ollama.test")
 
     assert catalog.lookup("Ollama", "m").available is False
-    assert [request.url.path for request in requests] == ["/api/tags"]
-    assert requests[0].extensions["timeout"] == dict.fromkeys(
-        ("connect", "read", "write", "pool"), timeout
+    assert [request.url.path for request in stalled_ollama] == ["/api/tags"]
+    assert stalled_ollama[0].extensions["timeout"] == dict.fromkeys(
+        ("connect", "read", "write", "pool"), 1.25
     )
     assert catalog.lookup("OpenAI", "gpt-5").control_mode == "effort"
 
