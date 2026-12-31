@@ -318,7 +318,7 @@ def test_refresh_clears_audio_that_disappeared_and_preserves_history_selection(
     assert view.card.audio_path
     refresh = callback(app, "refresh_library")
     preserved = refresh(selected, order, newer.session_id, view.card.audio_path)
-    assert preserved[0]["value"] == newer.session_id
+    assert "value" not in preserved[0]  # a refresh never rewrites a live selection
     assert preserved[7] == {"__type__": "update"}  # unchanged audio source
     audio.unlink()
     missing = refresh(selected, order, "missing")
@@ -343,8 +343,8 @@ def test_unfavorite_callback_refreshes_sidebar_batch_labels_and_history(favorite
     assert not store.load(newer.session_id).slot("01").favorite
     assert result[1] == identity(newer, "03")
     assert result[13 + 6]["value"] == "\u2606 Favorite"
-    assert result[-1]["value"] == newer.session_id
-    assert newer.session_id in [value for _, value in result[-1]["choices"]]
+    assert "value" not in result[-1]
+    assert newer.session_id in [card["id"] for card in result[-1]["cards"]]
 
 
 def test_pending_sidebar_selection_cannot_remove_or_open_the_previous_loop(
@@ -655,7 +655,7 @@ def test_stale_delete_reconciles_only_the_deleted_display(
     values = delete(newer.session_id, displayed, None, ())
 
     assert values[0]["value"] is None
-    assert newer.session_id not in {value for _, value in values[0]["choices"]}
+    assert newer.session_id not in {card["id"] for card in values[0]["cards"]}
     assert values[14] == "This session was already deleted or is missing."
     results = values[15:]
     if display_deleted:
@@ -681,7 +681,7 @@ def test_failed_delete_keeps_selection_and_shows_retry_banner(
         patch.setattr(controller.service, "delete_session", fail_delete)
         failed = delete(newer.session_id, newer.session_id, None, ())
 
-    assert failed[0]["value"] == newer.session_id
+    assert "value" not in failed[0]
     assert 'role="alert"' in failed[14]
     assert "Couldn't finish deleting" in failed[14]
     assert "Some files may already be removed" in failed[14]
@@ -701,7 +701,7 @@ def test_history_selection_clears_previous_notice(app):
     clear = callback(app, "clear_history_notice")
     assert clear() == ""
     config = app.get_config_file()
-    dropdown = next(
+    sessions = next(
         component
         for component in config["components"]
         if component["props"].get("label") == "Saved sessions"
@@ -709,7 +709,7 @@ def test_history_selection_clears_previous_notice(app):
     dependency = next(
         dependency
         for dependency in config["dependencies"]
-        if (dropdown["id"], "input") in map(tuple, dependency["targets"])
+        if (sessions["id"], "input") in map(tuple, dependency["targets"])
     )
     delete_dependency = next(
         dependency
@@ -772,7 +772,7 @@ def test_piano_roll_components_are_interactive_plots(app):
         for component in config["components"]
         if "piano-roll" in component["props"].get("elem_classes", [])
     ]
-    assert len(rolls) == MAX_VARIATIONS + 1
+    assert len(rolls) == MAX_VARIATIONS + 2
     assert all(component["type"] == "plot" for component in rolls)
     assert all(component["props"]["show_label"] is False for component in rolls)
     # A figure at page load makes Gradio load Plotly before the first variant.

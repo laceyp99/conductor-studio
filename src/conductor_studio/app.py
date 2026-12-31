@@ -20,6 +20,15 @@ from .models import (
     SlotState,
     VariantSlot,
 )
+from .session_cards import (
+    CARD_JS,
+    HISTORY_JS,
+    HISTORY_TEMPLATE,
+    VARIANT_TEMPLATE,
+    cover_slot,
+    session_card,
+    variant_card,
+)
 from .storage import ContainmentError, SessionBusyError, StorageError
 
 DEFAULT_TEMPERATURE = 0.7
@@ -58,6 +67,29 @@ body { background:var(--studio-ink); }
 #favorites-sidebar > * { flex-shrink:0; }
 #favorites-sidebar label { white-space:normal !important; overflow-wrap:anywhere; }
 #favorites-sidebar label:has(input:checked) { border:2px solid #91bfff !important; background:#263c59 !important; font-weight:700; }
+#history-layout { align-items:flex-start; gap:1rem; }
+#history-peek { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem; background:var(--block-background-fill); }
+#history-layout .history-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-bottom:.8rem; }
+#history-layout .history-chip { width:auto; max-width:100%; border:1px solid var(--border-color-primary); border-radius:99px; padding:.3rem .8rem; background-color:var(--block-background-fill); color:var(--body-text-color); font-size:.85rem; line-height:1.4; cursor:pointer; }
+#history-layout select.history-chip { padding-right:2.2rem; }
+#history-layout .session-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(170px,45%),1fr)); gap:.7rem; max-height:620px; overflow-y:auto; padding:3px; }
+#history-layout .variant-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; padding:3px; }
+#history-layout .loop-card { display:block; min-width:0; border:1px solid var(--border-color-primary); border-radius:10px; padding:.5rem; background:var(--block-background-fill); color:color-mix(in srgb, var(--body-text-color) 75%, transparent); font-size:.78rem; line-height:1.5; text-align:left; cursor:pointer; }
+#history-layout .loop-card:hover { border-color:#6f8fbd; }
+#history-layout [aria-pressed=true] { border-color:#91bfff; background:#263c59; color:#dbe6f5; }
+#history-layout .loop-card[aria-pressed=true] { box-shadow:0 0 0 1px #91bfff; }
+#history-layout :is(.loop-card, .history-chip):focus-visible { outline:2px solid var(--body-text-color); outline-offset:1px; }
+.loop-card svg, .card-blank { display:block; width:100%; height:64px; border-radius:5px; background:#0b0f17; fill:#91bfff; }
+.variant-strip svg, .variant-strip .card-blank { height:36px; }
+.card-blank { display:grid; place-items:center; color:#aeb9ca; }
+.card-model, .card-prompt { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card-model { margin-top:.4rem; color:var(--body-text-color); font-size:.85rem; font-weight:700; }
+[aria-pressed=true] .card-model { color:#fff; }
+.card-line { display:flex; justify-content:space-between; gap:.4rem; }
+.card-star { color:#a16207; white-space:nowrap; }
+.dark .card-star, [aria-pressed=true] .card-star { color:#ffd166; }
+.card-empty { grid-column:1/-1; margin:0; padding:1rem 0; color:color-mix(in srgb, var(--body-text-color) 75%, transparent); }
+@media (max-width:820px) { #history-layout { flex-direction:column !important; } #history-layout > * { width:100% !important; } #history-layout .session-grid { max-height:330px; } }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
@@ -93,11 +125,19 @@ class AppView:
 
 @dataclass(frozen=True)
 class LibraryView:
-    history_choices: tuple[tuple[str, str], ...] = ()
-    favorite_choices: tuple[tuple[str, str], ...] = ()
+    history_cards: tuple[dict[str, Any], ...] = ()
     notice: str = ""
     deletion_failed: bool = False
     session_gone: bool = False
+
+
+@dataclass(frozen=True)
+class PeekView:
+    """One loop of a saved session, previewed without opening the session."""
+
+    title: str = "Select a session to preview it."
+    card: CardView | None = None
+    variants: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -325,15 +365,8 @@ def _slot_paths(
 
 
 def _library_view(service: Any) -> LibraryView:
-    history = tuple(
-        (f"{m.title} · {m.created_at:%Y-%m-%d %H:%M}", m.session_id)
-        for m in service.history()
-    )
-    favorites = tuple(
-        (f"{m.title} · Variant {int(slot)}", f"{m.session_id}|{slot}")
-        for m, slot in service.favorites()
-    )
-    return LibraryView(history, favorites)
+    store = getattr(service, "store", None)
+    return LibraryView(tuple(session_card(store, m) for m in service.history()))
 
 
 def _audio_retry_notice(error: Exception) -> str:
@@ -600,6 +633,25 @@ class StudioController:
     def history(self) -> LibraryView:
         return _library_view(self.service)
 
+    def peek(self, session_id: str | None, slot_id: str | None = None) -> PeekView:
+        """Preview one saved loop, defaulting to the one on the session's card."""
+        if not session_id:
+            return PeekView()
+        store = self.service.store
+        try:
+            manifest = store.load(session_id)
+        except (StorageError, OSError):
+            return PeekView("That session is unavailable.")
+        slot = manifest.slot(slot_id) if slot_id else cover_slot(manifest)
+        published = _slot_paths(store, manifest, slot)
+        return PeekView(
+            f"### {manifest.title}\n{manifest.created_at:%Y-%m-%d %H:%M} · "
+            f"{manifest.settings.key} {manifest.settings.scale} · "
+            f"{_slot_metadata(manifest)}",
+            _card_view(manifest, slot, published, store),
+            tuple(variant_card(store, session_id, item) for item in manifest.slots),
+        )
+
     def delete_session(self, session_id: str) -> LibraryView:
         from .services import ActiveSessionError
 
@@ -846,14 +898,6 @@ def _audio_retry_callback(
     return retry
 
 
-def _library_values(view: LibraryView) -> tuple[Any, Any, str]:
-    return (
-        _update(choices=list(view.history_choices)),
-        _update(choices=list(view.favorite_choices)),
-        view.notice,
-    )
-
-
 def _favorites_values(view: FavoritesView) -> tuple[Any, ...]:
     card = view.card
     return (
@@ -924,7 +968,7 @@ def _build_card(gr: Any, slot_id: str) -> dict[str, Any]:
         )
         audio.play(
             fn=None,
-            js=_exclusive_audio_js(slot_id),
+            js=_exclusive_audio_js(f"variant-audio-{slot_id}"),
             queue=False,
             api_visibility="private",
         )
@@ -947,7 +991,7 @@ def _build_card(gr: Any, slot_id: str) -> dict[str, Any]:
     }
 
 
-def _exclusive_audio_js(slot_id: str) -> str:
+def _exclusive_audio_js(player_id: str) -> str:
     """Restart the selected preview and pause others, including shadow DOM media."""
     return """() => {
         const updateAudio = (root, restart) => {
@@ -959,14 +1003,11 @@ def _exclusive_audio_js(slot_id: str) -> str:
                 if (element.shadowRoot) updateAudio(element.shadowRoot, restart);
             });
         };
-        document.querySelectorAll("#variant-grid .variant-audio, #favorite-audio").forEach(player => {
+        document.querySelectorAll("#variant-grid .variant-audio, #favorite-audio, #history-audio").forEach(player => {
             updateAudio(player, player.id === "SELECTED");
         });
         return [];
-    }""".replace(
-        "SELECTED",
-        "favorite-audio" if slot_id == "favorite" else f"variant-audio-{slot_id}",
-    )
+    }""".replace("SELECTED", player_id)
 
 
 _PAUSE_AUDIO_JS = """(...args) => {
@@ -1042,6 +1083,7 @@ def create_app(
             favorite_selection = gr.State(None)
             favorite_order = gr.State(())
             favorite_audio_path = gr.State(None)
+            peek_loaded = gr.State(None)
             audio_retry_selection = gr.State(None)
             control_mode = gr.State(controls.mode)
             requested_temperature = gr.State(controls.requested_temperature)
@@ -1137,12 +1179,61 @@ def create_app(
                                 )
                     generate = gr.Button("Generate Variations", variant="primary")
                     notice = gr.Markdown()
-                with gr.Tab("History", id="history") as history_tab:
-                    history_choice = gr.Dropdown(label="Saved sessions", choices=())
-                    with gr.Row():
-                        open_history = gr.Button("Open session")
-                        delete = gr.Button("Delete session permanently", variant="stop")
-                    history_notice = gr.HTML()
+                with (
+                    gr.Tab("History", id="history") as history_tab,
+                    gr.Row(elem_id="history-layout"),
+                ):
+                    with gr.Column(scale=3, min_width=0):
+                        # The value is the selected session ID.
+                        history_choice = gr.HTML(
+                            label="Saved sessions",
+                            html_template=HISTORY_TEMPLATE,
+                            js_on_load=HISTORY_JS,
+                            apply_default_css=False,
+                            elem_id="history-sessions",
+                            cards=[],
+                        )
+                    with gr.Column(scale=2, min_width=0, elem_id="history-peek"):
+                        peek_title = gr.Markdown(PeekView().title)
+                        with gr.Column(visible=False) as peek_body:
+                            peek_image = gr.Plot(
+                                value=_piano_roll_value(None),
+                                label="Session piano roll",
+                                show_label=False,
+                                elem_classes=["piano-roll"],
+                            )
+                            peek_audio = gr.Audio(
+                                type="filepath",
+                                interactive=False,
+                                loop=True,
+                                buttons=["download"],
+                                label="Session audio preview",
+                                elem_id="history-audio",
+                            )
+                            peek_audio.play(
+                                fn=None,
+                                js=_exclusive_audio_js("history-audio"),
+                                queue=False,
+                                api_visibility="private",
+                            )
+                            peek_variant = gr.HTML(
+                                label="Session variants",
+                                html_template=VARIANT_TEMPLATE,
+                                js_on_load=CARD_JS,
+                                apply_default_css=False,
+                                cards=[],
+                            )
+                            with gr.Row():
+                                open_history = gr.Button(
+                                    "Open session", variant="primary", size="sm"
+                                )
+                                delete = gr.Button(
+                                    "Delete session permanently",
+                                    variant="stop",
+                                    size="sm",
+                                )
+                            peek_warning = gr.Markdown(visible=False)
+                        history_notice = gr.HTML()
                 with (
                     gr.Tab("Favorites", id="favorites") as favorites_tab,
                     gr.Row(elem_id="favorites-layout"),
@@ -1166,7 +1257,7 @@ def create_app(
                         )
                         favorite_audio.play(
                             fn=None,
-                            js=_exclusive_audio_js("favorite"),
+                            js=_exclusive_audio_js("favorite-audio"),
                             queue=False,
                             api_visibility="private",
                         )
@@ -1328,6 +1419,19 @@ def create_app(
             favorite_audio_retry,
         ]
 
+        def history_update(
+            selected: str | None = None, *, view: LibraryView | None = None
+        ) -> dict[str, Any]:
+            """Refresh the cards, clearing ``selected`` only if its session is gone.
+
+            Other refreshes leave the value alone, so a response cannot undo a
+            card the user clicked while the request was running.
+            """
+            cards = list((view or controller.history()).history_cards)
+            if selected and all(card["id"] != selected for card in cards):
+                return _update(None, cards=cards)
+            return _update(cards=cards)
+
         def refreshed_favorites(
             selected: str | None,
             previous: tuple[str, ...],
@@ -1371,7 +1475,7 @@ def create_app(
                     notice=view.notice,
                     preserve_audio=True,
                 ),
-                _update(choices=list(controller.history().history_choices)),
+                history_update(),
             )
 
         audio_retry_handles = []
@@ -1495,13 +1599,8 @@ def create_app(
             *,
             entering: bool = False,
         ) -> tuple[Any, ...]:
-            history = controller.history()
-            history_ids = {value for _, value in history.history_choices}
             return (
-                _update(
-                    choices=list(history.history_choices),
-                    value=history_selected if history_selected in history_ids else None,
-                ),
+                history_update(history_selected),
                 *refreshed_favorites(
                     selected,
                     previous,
@@ -1574,18 +1673,13 @@ def create_app(
             try:
                 return (
                     *_view_values(controller.reopen(selected)),
-                    _update(
-                        choices=list(controller.history().history_choices),
-                        value=selected,
-                    ),
+                    history_update(selected),
                     "",
                 )
             except (StorageError, ContainmentError, OSError):
                 return (
                     *([_skip()] * len(app_outputs)),
-                    _update(
-                        choices=list(controller.history().history_choices), value=None
-                    ),
+                    {**history_update(), "value": None},
                     "That session is unavailable. History was refreshed.",
                 )
 
@@ -1594,7 +1688,71 @@ def create_app(
             history_choice,
             [*app_outputs, history_choice, history_notice],
             api_visibility="private",
+        ).then(
+            fn=None,
+            inputs=history_choice,
+            # Opening fails by clearing the selection; keep its notice in view.
+            js="""selected => {
+                if (selected) document.getElementById("results")
+                    .scrollIntoView({behavior: "smooth"});
+            }""",
+            api_visibility="private",
         )
+
+        def show_peek(
+            selected: str | None,
+            slot_id: str | None,
+            loaded: tuple[Any, ...] | None,
+        ) -> tuple[Any, ...]:
+            # Keep the chosen variant only while its session stays selected.
+            same_session = bool(loaded) and loaded[0] == selected
+            view = controller.peek(selected, slot_id if same_session else None)
+            card = view.card
+            key = (
+                (selected, card.slot_id, card.audio_path, card.piano_roll is not None)
+                if card
+                else None
+            )
+            # Refreshing the same loop must not interrupt its playback.
+            unchanged = key is not None and key == tuple(loaded or ())
+            return (
+                view.title,
+                _update(
+                    card.warning if card else "", visible=bool(card and card.warning)
+                ),
+                _skip()
+                if unchanged
+                else _piano_roll_value(card.piano_roll if card else None),
+                _skip() if unchanged else card.audio_path if card else None,
+                _update(card.slot_id if card else None, cards=list(view.variants)),
+                _update(visible=bool(card)),
+                key,
+            )
+
+        for peek_event, js in (
+            (history_choice.change, _PAUSE_AUDIO_JS),
+            (history_choice.refresh, None),
+            (peek_variant.input, _PAUSE_AUDIO_JS),
+        ):
+            peek_event(
+                show_peek,
+                [history_choice, peek_variant, peek_loaded],
+                [
+                    peek_title,
+                    peek_warning,
+                    peek_image,
+                    peek_audio,
+                    peek_variant,
+                    peek_body,
+                    peek_loaded,
+                ],
+                js=js,
+                api_visibility="private",
+                show_progress="hidden",
+                concurrency_limit=1,
+                concurrency_id="library",
+                trigger_mode="always_last",
+            )
 
         def select_favorite(
             selected: str, previous: tuple[str, ...]
@@ -1666,12 +1824,7 @@ def create_app(
             return (
                 *refreshed_favorites(selected, previous, notice=notice),
                 *batch_values,
-                _update(
-                    choices=list(choices := controller.history().history_choices),
-                    value=history_selected
-                    if history_selected in {value for _, value in choices}
-                    else None,
-                ),
+                history_update(history_selected),
             )
 
         unfavorite.click(
@@ -1801,10 +1954,7 @@ def create_app(
                 else:
                     return (
                         *_view_values(view),
-                        _update(
-                            choices=list(controller.history().history_choices),
-                            value=source_id,
-                        ),
+                        {**history_update(), "value": source_id},
                         gr.Tabs(selected="history"),
                         _update(visible=True),
                         *refreshed_favorites(selected, previous),
@@ -1850,10 +2000,7 @@ def create_app(
             concurrency_id="library",
         )
         history_tab.select(
-            lambda selected: _update(
-                choices=list(choices := controller.history().history_choices),
-                value=selected if selected in {value for _, value in choices} else None,
-            ),
+            history_update,
             history_choice,
             history_choice,
             api_visibility="private",
@@ -1888,13 +2035,7 @@ def create_app(
                     "session's files, then try deleting it again.</p></div></div>"
                 )
             return (
-                _update(
-                    choices=list(view.history_choices),
-                    value=selected
-                    if view.notice
-                    and selected in {value for _, value in view.history_choices}
-                    else None,
-                ),
+                history_update(selected, view=view),
                 *refreshed_favorites(favorite, previous, notice=view.notice),
                 notice,
                 *results_values,

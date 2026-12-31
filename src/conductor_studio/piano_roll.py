@@ -389,6 +389,26 @@ def build_loop_figure(
     return figure
 
 
+def loop_thumbnail(loop: Any) -> str:
+    """Draw a compact, unlabeled SVG roll that inherits its color from CSS."""
+    notes = _notes(loop)
+    # Two units per sixteenth note; the pitch range fills the fixed height.
+    width, height = LOOP_SIXTEENTHS * 2, 48
+    low = min((note.midi for note in notes), default=60)
+    span = max(18, max((note.midi for note in notes), default=60) - low + 1)
+    row = height / span
+    path = "".join(
+        f"M{note.start * 2:g} {height - (note.midi - low + 1) * row:.1f}"
+        f"h{(length := (note.end - note.start) * 2 - 0.5):g}"
+        f"v{row * 0.85:.1f}h-{length:g}z"
+        for note in notes
+    )
+    return (
+        f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="none" '
+        f'aria-hidden="true"><path d="{path}"/></svg>'
+    )
+
+
 def _draw(loop: Any, *, width: float, height: float, dpi: int) -> bytes:
     notes = _notes(loop)
     figure = Figure(figsize=(width, height), dpi=dpi, facecolor="#10141d")

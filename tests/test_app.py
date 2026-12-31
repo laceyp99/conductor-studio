@@ -279,10 +279,11 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
     audio_players = [
         component for component in config["components"] if component["type"] == "audio"
     ]
-    assert len(audio_players) == len(cards) + 1
+    assert len(audio_players) == len(cards) + 2
     assert {player["props"]["elem_id"] for player in audio_players} == {
         *(f"variant-audio-{slot:02d}" for slot in range(1, 9)),
         "favorite-audio",
+        "history-audio",
     }
     for player in audio_players:
         assert player["props"]["loop"] is True

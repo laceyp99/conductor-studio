@@ -55,8 +55,11 @@ See [troubleshooting](development.md#troubleshooting) if a model fails to load.
 - **Piano roll**. Zoom or pan to compare timing. Hover over a note for pitch,
   MIDI number, velocity, bar, beat and duration. The camera button saves the
   current view. Older sessions may show a static image.
-- **History**. Choose a saved session and select **Open session** to revisit
-  all its variations without generating again.
+- **History**. Each saved session is a card with a small piano roll, model,
+  key, date, stars and prompt. The roll shows the starred loop, or the first
+  loop if none is starred. Narrow the cards with **Starred** or a model.
+  Select a card to preview its loops and audio, then **Open session** to
+  revisit all its variations without generating again.
 - **Favorites**. Star a saved loop on its card. Favorites lists loops by
   newest session. Changing loops stops playback. Select **Open source session**
   to compare a favorite with its siblings.
