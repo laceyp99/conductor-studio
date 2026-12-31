@@ -308,6 +308,14 @@ def test_source_callback_loads_history_and_handles_deleted_source(favorites, app
     assert newer.session_id not in stale[4]
 
 
+def test_every_tab_entry_moves_the_highlight(favorites, app):
+    # The browser ignores cards that equal the previous ones.
+    enter = callback(app, "refresh_library")
+    first, second = (enter(None, (), entering=True)[1] for _ in range(2))
+    assert current(first) == current(second) != []
+    assert first["cards"] != second["cards"]
+
+
 def test_stale_sidebar_click_reconciles_visible_selection(favorites, app):
     controller, store, older, newer = favorites
     view = controller.favorites_view(identity(newer, "03"))
@@ -590,6 +598,11 @@ def test_ui_event_wiring_refreshes_libraries_after_generation_and_mutations(app)
     for name in ("unfavorite_event", "open_source_event"):
         (action,) = handlers(name)
         assert action["inputs"][-1] == sidebar["id"]
+
+    # Opening another loop of the session History already shows changes only the
+    # variant, so the viewer must be refreshed explicitly.
+    (source,) = handlers("open_source_event")
+    assert source["id"] in {dep["trigger_after"] for dep in handlers("show_peek")}
 
     generation = handlers("generate_event")
     # Generate button, prompt submission and the error card's Generate again.
