@@ -239,20 +239,23 @@ class SessionStore:
     def load(self, session_id: str) -> SessionManifest:
         path = self._session_dir(session_id, must_exist=True)
         current = path / MANIFEST_NAME
-        try:
-            return self._read_manifest(current, session_id)
-        except UnsupportedSchemaError:
-            raise
-        except ManifestError:
-            previous = path / PREVIOUS_MANIFEST_NAME
+        # Windows cannot replace a manifest while it is open, so a read must
+        # never overlap a save.
+        with self._lock_for(session_id):
             try:
-                return self._read_manifest(previous, session_id)
+                return self._read_manifest(current, session_id)
             except UnsupportedSchemaError:
                 raise
-            except ManifestError as previous_error:
-                raise ManifestError(
-                    f"no valid manifest for {session_id}; current and previous are unusable"
-                ) from previous_error
+            except ManifestError:
+                previous = path / PREVIOUS_MANIFEST_NAME
+                try:
+                    return self._read_manifest(previous, session_id)
+                except UnsupportedSchemaError:
+                    raise
+                except ManifestError as previous_error:
+                    raise ManifestError(
+                        f"no valid manifest for {session_id}; current and previous are unusable"
+                    ) from previous_error
 
     def iter_history(self) -> Iterator[SessionManifest]:
         """Yield loadable sessions, skipping foreign, linked, or unusable entries."""

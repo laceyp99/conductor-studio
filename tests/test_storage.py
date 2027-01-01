@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from datetime import UTC, datetime
 
 import pytest
@@ -51,6 +52,33 @@ def test_save_load_and_previous_manifest(tmp_path) -> None:
     )
     assert previous["status"] == "queued"
     assert saved.session_id == manifest.session_id
+
+
+def test_save_waits_for_a_history_read(tmp_path, monkeypatch) -> None:
+    # Windows refuses to replace a file while another thread has it open.
+    store = SessionStore(tmp_path)
+    manifest = store.create(make_manifest())
+    read_manifest = store._read_manifest
+    reading, saved = threading.Event(), threading.Event()
+
+    def slow_read(path, expected_id):
+        if threading.current_thread() is reader:
+            with path.open("rb"):
+                reading.set()
+                saved.wait(0.3)
+        return read_manifest(path, expected_id)
+
+    monkeypatch.setattr(store, "_read_manifest", slow_read)
+    reader = threading.Thread(target=store.history)
+    reader.start()
+    try:
+        assert reading.wait(5)
+        manifest.slot("01").favorite = True
+        store.save(manifest)
+    finally:
+        saved.set()
+        reader.join()
+    assert store.load(manifest.session_id).slot("01").favorite
 
 
 def test_corrupt_current_recovers_previous(tmp_path) -> None:
