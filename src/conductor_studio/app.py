@@ -67,10 +67,10 @@ _CSS = """
 html:root {
   --studio-ink:#efeae1; --studio-surface:#f9f6f0; --studio-panel:#f5f1e9; --studio-line:#dbd3c5; --studio-muted:#57534e; --studio-control:#57534e;
   --studio-selected:#e3e8ee; --studio-selected-line:#2563eb; --studio-selected-text:#3f3f46; --studio-selected-title:#18181b;
-  --studio-star:#854d0e; --studio-roll:#f5f1ea; --studio-tab:#b93c0a;
+  --studio-star:#854d0e; --studio-roll:#f4ede1; --studio-tab:#b93c0a;
   --studio-error:#fef2f2; --studio-error-line:#dc2626; --studio-error-text:#7f1d1d; --studio-error-title:#7f1d1d; --studio-error-note:#991b1b;
-  /* Piano rolls are drawn in dark colors. This flips light and dark but keeps hues. */
-  --studio-roll-filter:invert(1) hue-rotate(180deg) contrast(1.2) sepia(.3) brightness(.97);
+  /* Piano rolls are drawn in dark colors. This turns them into soft clay notes on cream. */
+  --studio-roll-filter:invert(1) hue-rotate(167deg) contrast(.82) saturate(1.12) sepia(.43) hue-rotate(10deg) brightness(1.04);
   --body-background-fill:var(--studio-ink); --background-fill-primary:var(--studio-surface); --background-fill-secondary:var(--studio-panel);
   --block-background-fill:var(--studio-surface); --block-label-background-fill:var(--studio-surface); --panel-background-fill:var(--studio-panel);
   --input-background-fill:var(--studio-surface); --input-background-fill-focus:var(--studio-surface); --input-background-fill-hover:var(--studio-surface);
