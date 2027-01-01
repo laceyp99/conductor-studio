@@ -38,5 +38,5 @@ can read saved sessions, including prompts and model responses.
 Run `uv run --locked --group docs mkdocs serve` to preview the
 [documentation](docs/index.md) at [localhost:8003](http://127.0.0.1:8003).
 
-Studio pins [Conductor Core v0.30.1](https://github.com/laceyp99/conductor-core/commit/e6d92ca9e5fbcd62410aca6c9c6929f3cfaf6c63)
+Studio pins [Conductor Core v0.30.2](https://github.com/laceyp99/conductor-core/commit/851db51408f9413c304a8b6d038836cbfbbdf772)
 in [pyproject.toml](pyproject.toml). Studio is [MIT licensed](LICENSE).
