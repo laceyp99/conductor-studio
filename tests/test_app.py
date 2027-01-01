@@ -305,29 +305,12 @@ def test_create_app_has_batch_controls_variable_cards_and_no_provider_retry(
         assert play_handler["js"]
         assert player["props"]["elem_id"] in play_handler["js"]
         assert player["props"]["autoplay"] is False
-    tabs_id = next(c["id"] for c in config["components"] if c["type"] == "tabs")
-    results_id = next(
-        c["id"] for c in config["components"] if c["props"].get("elem_id") == "results"
-    )
-    (visibility,) = [
-        dependency
-        for dependency in config["dependencies"]
-        if (tabs_id, "select") in map(tuple, dependency["targets"])
-        and dependency["outputs"] == [results_id]
-    ]
-    assert visibility["collects_event_data"]
-    # A quick second tab switch must not be dropped, or results stay hidden.
-    assert visibility["trigger_mode"] == "multiple"
-
-    async def switch_tabs():
-        for index, tab in enumerate(("settings", "generate", "favorites", "history")):
-            event = gr.EventData(
-                app.blocks[tabs_id], {"id": tab, "index": index, "value": tab.title()}
-            )
-            result = await app.process_api(visibility["id"], [], event_data=event)
-            assert result["data"][0]["visible"] is (tab == "generate")
-
-    asyncio.run(switch_tabs())
+    # Gradio leaks a Plotly chart each time it is removed and rebuilt, so the
+    # results belong to the Generate tab, which only hides them.
+    block = next(b for b in app.blocks.values() if b.elem_id == "results")
+    while not isinstance(block, gr.Tab):
+        block = block.parent
+    assert block.id == "generate"
 
 
 def test_create_app_opens_on_the_newest_google_model(tmp_path: Path):

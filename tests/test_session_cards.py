@@ -144,10 +144,10 @@ def test_open_session_shows_its_results_under_generate(store, callbacks):
     open_session = callbacks["open_history_event"]
     manifest = _save(store, 1)
 
-    *_, tabs, results, notice = open_session(manifest.session_id)
-    assert (tabs.selected, results["visible"], notice) == ("generate", True, "")
+    *_, tabs, notice = open_session(manifest.session_id)
+    assert (tabs.selected, notice) == ("generate", "")
 
     shutil.rmtree(store.session_dir(manifest.session_id))
-    *_, tabs, results, notice = open_session(manifest.session_id)
-    assert tabs == results == {"__type__": "update"}  # stay on History
+    *_, tabs, notice = open_session(manifest.session_id)
+    assert tabs == {"__type__": "update"}  # stay on History
     assert "unavailable" in notice

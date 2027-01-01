@@ -180,10 +180,10 @@ def test_open_settings_button_opens_the_key_fields(tmp_path):
         if getattr(block, "value", None) == ErrorAction.OPEN_SETTINGS
     )
     (handler,) = (fn for fn in app.fns.values() if (button, "click") in fn.targets)
-    tabs, _, api_keys = handler.fn()
+    tabs, api_keys = handler.fn()
     assert tabs.selected == "settings"
     assert api_keys["open"] is True
-    assert handler.outputs[2].label == "Change API keys"
+    assert handler.outputs[1].label == "Change API keys"
 
 
 @pytest.mark.parametrize(
