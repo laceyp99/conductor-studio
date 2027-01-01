@@ -145,7 +145,7 @@ body { background:var(--studio-ink); }
 .settings-card { border:1px solid var(--border-color-primary); border-radius:14px; padding:1rem !important; background:var(--block-background-fill); }
 .settings-feedback { border-left:3px solid var(--color-accent); padding-left:.8rem; overflow-wrap:anywhere; }
 #settings-cards { align-items:stretch; gap:1rem; }
-@media (max-width:600px) { .library-layout { flex-direction:column-reverse !important; } :is(.library-main, .library-sidebar) { width:100% !important; } .library-layout .session-list { max-height:330px; } }
+@media (max-width:600px) { .library-layout { flex-direction:column-reverse !important; } :is(.library-main, .library-sidebar) { width:100% !important; } .library-layout .session-list { max-height:330px; } #favorite-actions { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 """
 
 
