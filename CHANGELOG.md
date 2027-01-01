@@ -11,6 +11,7 @@
   Favorites.
 - Choose a model from OpenAI, Anthropic, Google Gemini, OpenRouter or Ollama.
   Reasoning and temperature controls adapt to the selected model.
+- Light mode covers piano rolls, variation cards, selections and error messages.
 - Piano rolls draw chord tones, including rolled chords, alongside individual
   notes.
 - Retry missing or failed audio previews from saved MIDI without another
