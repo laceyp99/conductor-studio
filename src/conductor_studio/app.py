@@ -2175,7 +2175,8 @@ def create_app(
         )
 
         tabs.select(None, js=_PAUSE_AUDIO_JS, api_visibility="private")
-        tabs.select(None, js=_RESIZE_ROLLS_JS, api_visibility="private")
+        # Unlike select, change also fires when Open session switches the tab.
+        tabs.change(None, js=_RESIZE_ROLLS_JS, api_visibility="private")
         favorites_tab.select(
             lambda chosen, previous: refreshed_favorites(
                 chosen, previous, entering=True
