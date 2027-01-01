@@ -93,6 +93,7 @@ html:root {
 :is(.piano-roll .js-plotly-plot, .loop-card svg) { filter:var(--studio-roll-filter); }
 :is(#favorite-audio, #history-audio, .variant-audio) { --neutral-400:var(--studio-control); }
 body { background:var(--studio-ink); }
+#app-title h1 { text-align:center; }
 [role=tab][aria-selected=true] { color:var(--studio-tab) !important; }
 #variant-grid { display:grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap:1rem; padding:.5rem; align-items:start; }
 #variant-grid > .variant-card { width:100% !important; min-width:0 !important; flex:none !important; }
@@ -1206,7 +1207,7 @@ def create_app(
 
     with gr.Blocks(title="Conductor Studio", analytics_enabled=False) as app:
         with gr.Column():
-            gr.Markdown("# Conductor Studio\n### One prompt. Pick the one that moves.")
+            gr.Markdown("# Conductor Studio", elem_id="app-title")
             active_session = gr.State(None)
             favorite_selection = gr.State(None)
             favorite_order = gr.State(())
