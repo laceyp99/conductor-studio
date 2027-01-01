@@ -1142,6 +1142,13 @@ _PAUSE_AUDIO_JS = """(...args) => {
     return args;
 }"""
 
+# Plotly cannot measure a roll in a hidden tab, so a roll misses any window
+# resize until its tab is back on screen.
+_RESIZE_ROLLS_JS = """() => {
+    setTimeout(() => window.dispatchEvent(new Event("resize")), 50);
+    return [];
+}"""
+
 
 def create_app(
     service: Any | None = None,
@@ -1300,6 +1307,33 @@ def create_app(
                                 )
                     generate = gr.Button("Generate Variations", variant="primary")
                     notice = gr.Markdown()
+                    # Opening a saved session switches here and fills this same surface.
+                    with gr.Column(elem_id="results"):
+                        with gr.Column(
+                            visible=False, elem_classes=["error-card"]
+                        ) as error_card:
+                            error_text = gr.HTML()
+                            # One button per action keeps each click handler fixed;
+                            # a view shows at most one of them.
+                            error_buttons = {
+                                action: gr.Button(
+                                    action.value, size="md", visible=False
+                                )
+                                for action in ErrorAction
+                            }
+                        session_metadata = gr.Markdown(visible=False)
+                        with gr.Column() as batch_cards:
+                            gr.Markdown(
+                                "Piano rolls · 4 bars · sixteenth-note resolution · color intensity follows velocity"
+                            )
+                            with gr.Row(elem_id="variant-grid") as variant_grid:
+                                cards = [
+                                    _build_card(gr, slot)
+                                    for slot in VariantSlot.SLOT_IDS
+                                ]
+                        accounting = gr.Markdown(
+                            "Cost unavailable", elem_classes=["accounting"]
+                        )
                 with (
                     gr.Tab("History", id="history") as history_tab,
                     gr.Row(elem_id="history-layout", elem_classes=["library-layout"]),
@@ -1464,30 +1498,6 @@ def create_app(
                     clear_credentials = gr.Button("Clear session overrides")
                     gr.Markdown("Resets keys and host to environment/default values.")
 
-            # Results show under Generate only. Opening a saved session switches
-            # there and fills this same surface.
-            with gr.Column(elem_id="results") as results:
-                with gr.Column(
-                    visible=False, elem_classes=["error-card"]
-                ) as error_card:
-                    error_text = gr.HTML()
-                    # One button per action keeps each click handler fixed;
-                    # a view shows at most one of them.
-                    error_buttons = {
-                        action: gr.Button(action.value, size="md", visible=False)
-                        for action in ErrorAction
-                    }
-                session_metadata = gr.Markdown(visible=False)
-                with gr.Column() as batch_cards:
-                    gr.Markdown(
-                        "Piano rolls · 4 bars · sixteenth-note resolution · color intensity follows velocity"
-                    )
-                    with gr.Row(elem_id="variant-grid") as variant_grid:
-                        cards = [_build_card(gr, slot) for slot in VariantSlot.SLOT_IDS]
-                accounting = gr.Markdown(
-                    "Cost unavailable", elem_classes=["accounting"]
-                )
-
         card_outputs = [
             card[name]
             for card in cards
@@ -1566,11 +1576,10 @@ def create_app(
         error_buttons[ErrorAction.OPEN_SETTINGS].click(
             lambda: (
                 gr.Tabs(selected="settings"),
-                _update(visible=False),
                 _update(open=True),
             ),
             None,
-            [tabs, results, api_keys],
+            [tabs, api_keys],
             api_visibility="private",
             queue=False,
         )
@@ -1839,7 +1848,7 @@ def create_app(
             if not selected:
                 return (
                     *([_skip()] * len(app_outputs)),
-                    *([_skip()] * 3),
+                    *([_skip()] * 2),
                     "Select a saved session.",
                 )
             try:
@@ -1847,7 +1856,6 @@ def create_app(
                     *_view_values(controller.reopen(selected)),
                     history_update(),
                     gr.Tabs(selected="generate"),
-                    _update(visible=True),
                     "",
                 )
             except (StorageError, ContainmentError, OSError):
@@ -1855,14 +1863,13 @@ def create_app(
                     *([_skip()] * len(app_outputs)),
                     history_update(),
                     _skip(),
-                    _skip(),
                     "That session is unavailable. History was refreshed.",
                 )
 
         open_history.click(
             open_history_event,
             history_choice,
-            [*app_outputs, history_choice, tabs, results, history_notice],
+            [*app_outputs, history_choice, tabs, history_notice],
             js=_PAUSE_AUDIO_JS,
             api_visibility="private",
         ).then(
@@ -2167,19 +2174,8 @@ def create_app(
             concurrency_id="library",
         )
 
-        # Gradio 6.26 skips the first tab's own select event on return.
-        def results_visibility(evt: gr.SelectData) -> Any:
-            return _update(visible=evt.id == "generate")
-
-        tabs.select(
-            results_visibility,
-            None,
-            results,
-            js=_PAUSE_AUDIO_JS,
-            api_visibility="private",
-            # Never drop a quick second switch, or results stay hidden.
-            trigger_mode="multiple",
-        )
+        tabs.select(None, js=_PAUSE_AUDIO_JS, api_visibility="private")
+        tabs.select(None, js=_RESIZE_ROLLS_JS, api_visibility="private")
         favorites_tab.select(
             lambda chosen, previous: refreshed_favorites(
                 chosen, previous, entering=True
