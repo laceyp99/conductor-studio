@@ -1,8 +1,10 @@
 """Offline regression coverage for the individual-loop favorites flow."""
 
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -308,7 +310,10 @@ def test_source_callback_loads_history_and_handles_deleted_source(favorites, app
     assert newer.session_id not in stale[4]
 
 
-def test_every_tab_entry_moves_the_highlight(favorites, app):
+def test_every_tab_entry_moves_the_highlight(favorites, app, monkeypatch):
+    # Windows clocks can return the same time for two calls this close together.
+    clock = SimpleNamespace(time_ns=count().__next__)
+    monkeypatch.setattr("conductor_studio.app.time", clock)
     # The browser ignores cards that equal the previous ones.
     enter = callback(app, "refresh_library")
     first, second = (enter(None, (), entering=True)[1] for _ in range(2))
