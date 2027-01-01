@@ -61,28 +61,39 @@ CONTEXT_WINDOW_CHOICES = (
 )
 _UNSET = object()
 _CSS = """
-/* Every Studio color has a light and a dark value here. "html:root" outranks the
-   Gradio theme, whose own values the --button lines replace. */
+/* Every Studio color has a light and a dark value here. Light mode is warm paper,
+   with no pure white behind text. "html:root" outranks the light Gradio theme, so the
+   names below without "studio" replace Gradio's own white and gray. */
 html:root {
-  --studio-ink:#fff; --studio-panel:#f8fafc; --studio-line:#d9e0ea; --studio-muted:#52525b; --studio-control:#71717a;
-  --studio-selected:#eaf2ff; --studio-selected-line:#2563eb; --studio-selected-text:#3f3f46; --studio-selected-title:#18181b;
-  --studio-star:#854d0e; --studio-roll:#f8f8ff;
+  --studio-ink:#efeae1; --studio-surface:#f9f6f0; --studio-panel:#f5f1e9; --studio-line:#dbd3c5; --studio-muted:#57534e; --studio-control:#57534e;
+  --studio-selected:#e3e8ee; --studio-selected-line:#2563eb; --studio-selected-text:#3f3f46; --studio-selected-title:#18181b;
+  --studio-star:#854d0e; --studio-roll:#f5f1ea; --studio-tab:#b93c0a;
   --studio-error:#fef2f2; --studio-error-line:#dc2626; --studio-error-text:#7f1d1d; --studio-error-title:#7f1d1d; --studio-error-note:#991b1b;
   /* Piano rolls are drawn in dark colors. This flips light and dark but keeps hues. */
-  --studio-roll-filter:invert(1) hue-rotate(180deg) contrast(1.2);
+  --studio-roll-filter:invert(1) hue-rotate(180deg) contrast(1.2) sepia(.3) brightness(.97);
+  --body-background-fill:var(--studio-ink); --background-fill-primary:var(--studio-surface); --background-fill-secondary:var(--studio-panel);
+  --block-background-fill:var(--studio-surface); --block-label-background-fill:var(--studio-surface); --panel-background-fill:var(--studio-panel);
+  --input-background-fill:var(--studio-surface); --input-background-fill-focus:var(--studio-surface); --input-background-fill-hover:var(--studio-surface);
+  --checkbox-background-color:var(--studio-surface); --checkbox-background-color-focus:var(--studio-surface); --checkbox-background-color-hover:var(--studio-surface);
+  --checkbox-label-background-fill:var(--studio-surface); --checkbox-label-background-fill-hover:var(--studio-panel); --checkbox-label-background-fill-selected:var(--studio-surface);
+  --border-color-primary:var(--studio-line); --block-border-color:var(--studio-line); --block-label-border-color:var(--studio-line); --panel-border-color:var(--studio-line);
+  --input-border-color:var(--studio-line); --input-border-color-hover:var(--studio-line); --checkbox-label-border-color:var(--studio-line);
+  --body-text-color-subdued:var(--studio-muted); --block-title-text-color:var(--studio-muted); --block-label-text-color:var(--studio-muted); --block-info-text-color:var(--studio-muted);
+  --button-secondary-background-fill:#e4dccf; --button-secondary-background-fill-hover:#d9cfbf; --button-secondary-border-color:#e4dccf;
   --button-primary-background-fill:#ea580c; --button-primary-background-fill-hover:#c2410c;
   --button-cancel-background-fill:#b91c1c; --button-cancel-background-fill-hover:#991b1b;
 }
 .dark {
   --studio-ink:#10141d; --studio-panel:#171d29; --studio-line:#344156; --studio-muted:#aeb9ca; --studio-control:#bbbbc2;
   --studio-selected:#263c59; --studio-selected-line:#91bfff; --studio-selected-text:#dbe6f5; --studio-selected-title:#fff;
-  --studio-star:#ffd166; --studio-roll:#1a1a2e;
+  --studio-star:#ffd166; --studio-roll:#1a1a2e; --studio-tab:var(--color-accent);
   --studio-error:#351d25; --studio-error-line:#d97070; --studio-error-text:#fff0f0; --studio-error-title:#fff; --studio-error-note:#e5bcc4;
   --studio-roll-filter:none;
 }
 :is(.piano-roll .js-plotly-plot, .loop-card svg) { filter:var(--studio-roll-filter); }
 :is(#favorite-audio, #history-audio, .variant-audio) { --neutral-400:var(--studio-control); }
 body { background:var(--studio-ink); }
+[role=tab][aria-selected=true] { color:var(--studio-tab) !important; }
 #variant-grid { display:grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap:1rem; padding:.5rem; align-items:start; }
 #variant-grid > .variant-card { width:100% !important; min-width:0 !important; flex:none !important; }
 .variant-card { min-width:0 !important; border:1px solid var(--studio-line); border-radius:14px; padding:1rem; background:var(--studio-panel); }
